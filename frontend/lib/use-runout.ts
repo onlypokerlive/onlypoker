@@ -19,7 +19,17 @@ export interface Runout {
    * through a run-out is a middle every seat was placed against a moment ago.
    */
   boards: string[][]
-  /** Whether the reveal is still running. */
+  /**
+   * Whether the board is still arriving.
+   *
+   * True until the last card has *landed*, not until it was inserted — the
+   * same 420ms of `card-arrive` that `boardCompleteMs` counts. There is one
+   * definition of "the board is done" in this file and this is it, because two
+   * of them is how the table announced the winner over a river that was still
+   * turning edge-on: the last beat dropped this to false, the felt stopped
+   * saying what the last player did and started saying who had won, and the
+   * card that decided it was not readable yet.
+   */
   revealing: boolean
   /**
    * When the board finishes being dealt, measured from the hand ending — zero
@@ -59,6 +69,10 @@ export function useRunout(view: GameView | null): Runout {
   // over and the table is simply looking at what it dealt. One entry per board:
   // while the first is running the second is still at zero.
   const [heldTo, setHeldTo] = useState<number[] | null>(null)
+  // And whether the last card is still on its way. Separate from `heldTo`,
+  // which has to go to null the moment the whole board may be drawn — holding
+  // it open would keep the river off the felt rather than let it arrive.
+  const [arriving, setArriving] = useState(false)
   const [duration, setDuration] = useState(0)
   const seenLength = useRef(0)
   const seenHand = useRef(0)
@@ -90,6 +104,7 @@ export function useRunout(view: GameView | null): Runout {
     if (view.handNumber !== seenHand.current) {
       clearTimers()
       setHeldTo(null)
+      setArriving(false)
       setDuration(0)
       seenHand.current = view.handNumber
       seenLength.current = length
@@ -131,25 +146,28 @@ export function useRunout(view: GameView | null): Runout {
 
     clearTimers()
     setHeldTo(Array.from({ length: boards }, () => from))
-    setDuration(runoutDurationMs(beats))
+    const complete = runoutDurationMs(beats)
+    setArriving(true)
+    setDuration(complete)
     beats.forEach((beat, i) => {
       timers.current.push(
         setTimeout(() => setHeldTo(i === beats.length - 1 ? null : at(beat)), beat.at),
       )
     })
+    timers.current.push(setTimeout(() => setArriving(false), complete))
   }, [view])
 
-  const revealing = heldTo !== null
+  const holding = heldTo !== null
   const dealt = view?.boards?.length ? view.boards : view?.board ? [view.board] : []
   // Each board to its own street. The first board is the one the rest of the
   // table reads from — `board` is what everything outside this hook still
   // asks for — so it takes index 0's length.
   const held = (cards: string[], b: number) =>
-    revealing ? cards.slice(0, heldTo![b] ?? 0) : cards
+    holding ? cards.slice(0, heldTo![b] ?? 0) : cards
   return {
     board: view ? held(view.board, 0) : [],
     boards: dealt.map(held),
-    revealing,
+    revealing: holding || arriving,
     // Not `revealing ? duration : 0` — see the field. Cleared where it becomes
     // untrue, which is the next hand, and nowhere else.
     boardCompleteMs: duration,
