@@ -5256,11 +5256,18 @@ def test_an_all_in_tables_the_losing_hand_too(client, clock):
 
     # And the whole table can see them, from either seat.
     for watcher in ids:
-        seen = state(client, room_id, watcher)["players"]
+        view = state(client, room_id, watcher)
         for i, pid in enumerate(room["handPlayerIds"]):
-            them = next(p for p in seen if p["id"] == pid)
+            them = next(p for p in view["players"] if p["id"] == pid)
             assert them["cards"] == room["handHoleCards"][i]
             assert them["showedDown"] is True
+            # And in the panel everybody reads, which is the same information
+            # under its other name and the half that was once forgotten — see
+            # `test_a_mucked_hand_is_not_named_in_the_results`. A hand the
+            # table watched turn over is named there too; leaving it redacted
+            # would be the muck holding somewhere it no longer applies.
+            entry = next(r for r in view["lastResults"] if r["playerId"] == pid)
+            assert entry["handName"] and entry["handCards"]
 
 
 def test_an_all_in_gives_the_reveal_something_to_reveal(client, clock):

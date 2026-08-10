@@ -1667,9 +1667,10 @@ def _seats_that_must_show(
         return order
 
     holes = room.get("handHoleCards") or []
-    # Every seat the engine pushed chips to. Beating what is showing is not the
-    # only reason to turn a hand over — collecting is the other one, and with
-    # side pots the two come apart.
+    # The two reasons besides beating what is showing. Collecting is one — a
+    # pot is claimed face up, and with side pots winning and being best come
+    # apart. Being all in is the other, and it is not a comparison at all: see
+    # `_seats_that_cannot_muck`.
     collected = {i for i, chips in enumerate(pushed or []) if chips > 0}
     tabled = _seats_that_cannot_muck(state, live, pushed or [])
 
@@ -3000,9 +3001,9 @@ def _build_view(room: dict[str, Any], viewer_id: str | None) -> dict[str, Any]:
             # You always see your own cards. At showdown, reveal every hand that
             # did not fold.
             # Face up because the showdown made it so — see
-            # `_seats_that_must_show`. A hand that neither beats what is
-            # already face up nor collected a pot is not turned over by the
-            # app; its owner may still choose to.
+            # `_seats_that_must_show`. A hand that beats nothing already face
+            # up, collected nothing, and was never all in is not turned over by
+            # the app; its owner may still choose to.
             made_to_show = i in set(room.get("showSeats") or [])
             reveal = (pid == viewer_id) or (
                 hand_over and went_to_showdown and not folded and made_to_show
