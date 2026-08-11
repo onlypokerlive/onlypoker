@@ -1611,6 +1611,11 @@ def _seats_that_must_show(
     player collected a pot with a hand nobody at the table ever saw, and with
     7-2 running they collected the bonus for it too. A pot is claimed face up.
 
+    And it is a rule about hands that had a choice. Where the chips are all in
+    there was no choice, so it does not apply and every hand is tabled — see
+    `_seats_that_cannot_muck`, which is where the run-out gets something to run
+    out over.
+
     Everything not in this list is thrown away face down, and its owner is
     offered the choice to show it anyway (`ShowCards`), which is the half of
     this that makes a home game a home game.
@@ -1662,10 +1667,12 @@ def _seats_that_must_show(
         return order
 
     holes = room.get("handHoleCards") or []
-    # Every seat the engine pushed chips to. Beating what is showing is not the
-    # only reason to turn a hand over — collecting is the other one, and with
-    # side pots the two come apart.
+    # The two reasons besides beating what is showing. Collecting is one — a
+    # pot is claimed face up, and with side pots winning and being best come
+    # apart. Being all in is the other, and it is not a comparison at all: see
+    # `_seats_that_cannot_muck`.
     collected = {i for i, chips in enumerate(pushed or []) if chips > 0}
+    tabled = _seats_that_cannot_muck(state, live, pushed or [])
 
     must: list[int] = []
     best = None
@@ -1673,11 +1680,52 @@ def _seats_that_must_show(
         hole = holes[seat] if seat < len(holes) else []
         rank = poker.hand_rank(hole, cards)
         # A hand nobody can rank is a hand nobody may muck on the strength of.
-        if seat in collected or rank is None or best is None or rank >= best:
+        if seat in collected or seat in tabled or rank is None or best is None or rank >= best:
             must.append(seat)
             if rank is not None and (best is None or rank > best):
                 best = rank
     return must
+
+
+def _seats_that_cannot_muck(state, live: list[int], pushed: list[int]) -> set[int]:
+    """The hands an all-in tables, whatever they turn out to be worth.
+
+    The muck exists to protect a *decision*: a beaten hand thrown away face
+    down is a reading of how that player plays that the app declines to hand
+    out for free. A player who is all in never made that decision — they could
+    not fold, could not be bluffed, and have nothing left to protect. Every
+    card room in the world turns those hands face up, and the reason is the
+    same one the run-out animation exists for: **a board dealt out over cards
+    nobody has seen is three cards and no stakes.** The tension of an all-in is
+    entirely in knowing what each player needs.
+
+    Two kinds of seat qualify, and the second is the one this was written for:
+
+    * everybody who is all in, even where a side pot is still being fought over
+      by players with chips behind — the short stack cannot muck either way;
+    * and, when at most one live player still has chips, *all* of them. That
+      last player's call closed the action. Nothing anybody can still show can
+      change what anybody else does, so the rest of the hand is dealt rather
+      than played and the whole table is face up before the first card of it.
+
+    Without this, a heads-up all-in showed exactly one hand — the winner's,
+    since the loser beats nothing that is showing — and it was face up over an
+    empty board. The run-out was not tense, it was a spoiler with three cards
+    of decoration after it.
+
+    Chips behind read off the engine and not off the action log: a stack can be
+    emptied by posting a blind, and a blind is not an action — the seat that
+    was blinded all in never appears in the log at all. By the time anybody
+    asks this the pot has been pushed, so the final stack is what a seat had
+    left *plus* whatever it won; ``pushed`` is that second half, and taking it
+    back off leaves the number this needs.
+    """
+    behind = {
+        seat: int(state.stacks[seat]) - (pushed[seat] if seat < len(pushed) else 0)
+        for seat in live
+    }
+    all_in = {seat for seat, left in behind.items() if left <= 0}
+    return set(live) if len(live) - len(all_in) <= 1 else all_in
 
 
 def _handover_seconds(room: dict[str, Any]) -> int:
@@ -2953,9 +3001,9 @@ def _build_view(room: dict[str, Any], viewer_id: str | None) -> dict[str, Any]:
             # You always see your own cards. At showdown, reveal every hand that
             # did not fold.
             # Face up because the showdown made it so — see
-            # `_seats_that_must_show`. A hand that neither beats what is
-            # already face up nor collected a pot is not turned over by the
-            # app; its owner may still choose to.
+            # `_seats_that_must_show`. A hand that beats nothing already face
+            # up, collected nothing, and was never all in is not turned over by
+            # the app; its owner may still choose to.
             made_to_show = i in set(room.get("showSeats") or [])
             reveal = (pid == viewer_id) or (
                 hand_over and went_to_showdown and not folded and made_to_show

@@ -5180,6 +5180,138 @@ def showdown_between(client, room_id, ids, seats_cards, seed=SHOWDOWN_DEAL):
     return client.portal.call(main.load_room, room_id)
 
 
+def all_in_between(client, room_id, ids, plant, seed=SHOWDOWN_DEAL):
+    """Get everybody all in before the flop, with rigged hands, and run it out.
+
+    The other half of `showdown_between`: there every decision is made street
+    by street and the muck rule decides who shows. Here nobody had a decision
+    left after the first one, which is the case the muck rule does not govern.
+
+    `plant` is handed the seat that speaks first — the one that shoves, and
+    therefore the one the showdown walk starts at — and returns the hands to
+    deal, `{seat: [card, card]}`. A callback and not a dict because *which*
+    seat that is depends on where the button landed, and the whole point of
+    these tests is what happens to the hand that speaks second.
+    """
+    random.seed(seed)
+    start(client, room_id, ids[0])
+    view = state(client, room_id, ids[0])
+    room = client.portal.call(main.load_room, room_id)
+    first = room["handPlayerIds"].index(view["actorId"])
+    for seat, hole in plant(first).items():
+        room["handHoleCards"][seat] = list(hole)
+    client.portal.call(main.save_room, room)
+    shoved = False
+    for _ in range(60):
+        view = state(client, room_id, ids[0])
+        if view["room"]["phase"] != "hand" or not view["actorId"]:
+            break
+        actor = view["actorId"]
+        seat = next(p for p in view["players"] if p["id"] == actor)
+        if shoved:
+            act(client, room_id, actor, "call")
+        else:
+            # Everything they have, counting what is already out in front of
+            # them: `raise` is a raise *to*, the way the client sends it.
+            act(client, room_id, actor, "raise", amount=seat["chips"] + seat["bet"])
+            shoved = True
+    return client.portal.call(main.load_room, room_id)
+
+
+#: The winner shoves and the loser calls, which is the arrangement the bug
+#: needed. The showdown walk starts at whoever bet last, so the shover is
+#: always turned over; the caller only was if it beat what was already face up.
+#: Deal it the other way round and both hands show for the wrong reason — the
+#: beaten hand speaks *first*, and the first to speak always shows.
+def _winner_shoves(first: int) -> dict[int, list[str]]:
+    return {first: ["As", "Ks"], 1 - first: ["2c", "7d"]}
+
+
+def test_an_all_in_tables_the_losing_hand_too(client, clock):
+    """The hand that loses an all-in is face up, and that is not a courtesy.
+
+    Both players are in for everything before the flop, so neither of them has
+    a decision left and neither can be protected by mucking — there is nothing
+    to read off a hand that was never allowed to fold. Every card room turns
+    them over here, and the run-out is the reason: a board dealt out over cards
+    nobody has seen is three cards and no stakes.
+
+    This showed exactly one hand. The loser beats nothing that is showing, so
+    the muck rule threw it away — and the one hand left was the winner's, face
+    up over an empty board, answering the hand before the flop had come.
+    """
+    room_id, ids = table(client, 2, actionSeconds=0, levelMinutes=0)
+    room = all_in_between(client, room_id, ids, _winner_shoves)
+    assert room["phase"] == "handover"
+    board = poker.boards(poker.loads(room["stateB64"]))[0]
+    assert len(board) == 5, "the board never ran out"
+    ranks = [poker.hand_rank(room["handHoleCards"][i], board) for i in range(2)]
+    beaten = min(range(2), key=lambda i: ranks[i])
+    # The premise: one of these hands lost, and it is the one that spoke last.
+    # Both halves matter — a chop would show both under the old rule too.
+    assert ranks[0] != ranks[1], f"the deal changed under this test: {board}"
+    assert room["handHoleCards"][beaten] == ["2c", "7d"], "the shove lost this deal"
+
+    assert set(room["showSeats"]) == {0, 1}
+
+    # And the whole table can see them, from either seat.
+    for watcher in ids:
+        view = state(client, room_id, watcher)
+        for i, pid in enumerate(room["handPlayerIds"]):
+            them = next(p for p in view["players"] if p["id"] == pid)
+            assert them["cards"] == room["handHoleCards"][i]
+            assert them["showedDown"] is True
+            # And in the panel everybody reads, which is the same information
+            # under its other name and the half that was once forgotten — see
+            # `test_a_mucked_hand_is_not_named_in_the_results`. A hand the
+            # table watched turn over is named there too; leaving it redacted
+            # would be the muck holding somewhere it no longer applies.
+            entry = next(r for r in view["lastResults"] if r["playerId"] == pid)
+            assert entry["handName"] and entry["handCards"]
+
+
+def test_an_all_in_gives_the_reveal_something_to_reveal(client, clock):
+    """`showOrder` is what times the run-out, so one name in it is the bug.
+
+    The client turns the hands over on the beats this list gives it and only
+    deals the first card of the board once the last of them has landed
+    (`use-runout`). A one-hand order is a one-hand showdown: no lead-in worth
+    the name, and the only thing on the felt is the answer.
+    """
+    room_id, ids = table(client, 2, actionSeconds=0, levelMinutes=0)
+    room = all_in_between(client, room_id, ids, _winner_shoves)
+    view = state(client, room_id, ids[0])
+    assert view["wentToShowdown"] is True
+    assert set(view["showOrder"]) == set(room["handPlayerIds"])
+
+
+def test_who_cannot_muck_at_the_end_of_a_hand(client, clock):
+    """The rule as a table, because the interesting cases are the mixed ones.
+
+    Asked of the function directly with stacks handed to it: which seat is left
+    with what is the engine's arithmetic, and the claim here is about the rule
+    that reads it. `pushed` is what the engine awarded, so it comes back off
+    the final stack to give what each seat had behind when betting stopped.
+    """
+    from types import SimpleNamespace
+
+    at_end = lambda *stacks: SimpleNamespace(stacks=list(stacks))  # noqa: E731
+
+    # Heads up, both in for everything. Neither may muck.
+    assert main._seats_that_cannot_muck(at_end(600, 0), [0, 1], [600, 0]) == {0, 1}
+    # One shoved, the other called with chips still behind. The call closed the
+    # action, so the caller cannot muck either.
+    assert main._seats_that_cannot_muck(at_end(700, 250), [0, 1], [700, 0]) == {0, 1}
+    # Nobody all in: the ordinary showdown, where the muck is the rule.
+    assert main._seats_that_cannot_muck(at_end(900, 400), [0, 1], [500, 0]) == set()
+    # A side pot still being fought over. The short stack tables — they were
+    # never allowed to fold — and the two with chips behind keep their muck.
+    assert main._seats_that_cannot_muck(at_end(0, 800, 300), [0, 1, 2], [0, 500, 0]) == {0}
+    # A folded seat is not in `live` and never reaches this: seat 0 is at zero
+    # because it was blinded away, and it is not part of the question.
+    assert main._seats_that_cannot_muck(at_end(0, 0, 300), [1, 2], [0, 0, 0]) == {1, 2}
+
+
 def test_a_beaten_hand_that_speaks_last_is_never_turned_over(client, clock):
     """The rule nobody had implemented: you only show to beat what is showing.
 

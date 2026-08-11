@@ -492,6 +492,27 @@ function handNameOf(view: GameView, playerId: string): string | null {
   return result && result.won > 0 ? (result.handName ?? null) : null
 }
 
+/**
+ * A player who busted on the hand still being told is not out yet.
+ *
+ * The server records the busts in the same breath as it deals the rest of the
+ * board — it has to, it settles the whole hand in one step — so `out` is true
+ * on the very first frame of a run-out. The seat greyed itself out and put
+ * "Out" on its plate over an *empty board*: at an all-in the one thing the
+ * table is waiting to find out was written on the felt a second and a half
+ * before the flop, and no amount of turning the hands face up makes that a
+ * sweat. Measured at 1,135ms against a first card at 2,418ms.
+ *
+ * Only for a seat that played this hand. Somebody knocked out two hands ago is
+ * out, plainly and continuously, and un-greying them for the length of every
+ * showdown would be inventing a player who is not there. `cardsCount` is what
+ * separates the two: it is zero for anybody the hand was not dealt to.
+ */
+function stillStanding(p: PlayerView, told: boolean): PlayerView {
+  if (!p.out || told || !p.cardsCount) return p
+  return { ...p, out: false }
+}
+
 function handOf(p: PlayerView, revealed: boolean, showdown: boolean): SeatHand {
   const hidden = p.isYou && !revealed && !(showdown && !p.folded)
   if (!hidden && p.cards) return 'up'
@@ -1498,7 +1519,7 @@ export function PokerTable({
           }}
         >
           <PlayerSeat
-            player={p}
+            player={stillStanding(p, beats.done)}
             showdown={shownDown[i]}
             holdHand={showdown && !shownDown[i]}
             // The same two questions the board asks, asked of the same place.

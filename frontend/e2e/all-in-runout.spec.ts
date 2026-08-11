@@ -110,9 +110,17 @@ async function frame(page: Page) {
       // Hold'em hand is already two faces — so "two cards are up" and "both
       // players have shown" are the same number and different claims.
       //
-      // Your own seat is excluded by construction rather than by a filter: it
-      // stays face down whatever the hand did, and the person next to you does
-      // not get to read it off your screen.
+      // Both seats in the ring, including your own: a hand the showdown turned
+      // over is public, so your plate turns over with everybody else's, and
+      // your zone at the bottom of the screen is excluded by `data-peek-band`
+      // rather than by a filter here.
+      //
+      // Counted and not merely tested for presence, and that was the hole this
+      // test had. It asked for *a* hand and got one — yours, which is the one
+      // seat guaranteed to be in the reveal whatever the rule decides, since
+      // the walk starts at the player who shoved. So it went on passing while
+      // the hand across the table was thrown into the muck unseen and the
+      // run-out played out over the winner's cards alone.
       handsUp: new Set(outside('.card-face').map((card) => card.closest('[data-piece="seat"]')))
         .size,
       // The winning five picking themselves out — the beat that answers the
@@ -123,6 +131,15 @@ async function frame(page: Page) {
       // hand half would be watching two of the five light and calling it the
       // sequence.
       lit: document.querySelectorAll('[data-lit="true"]').length,
+      // Who the table has already written off. The server records the busts in
+      // the same step that deals the rest of the board, so `out` is true from
+      // the first frame of a run-out and the seat greyed itself out over an
+      // empty board — the answer to the hand, in the plainest possible form,
+      // a second and a half before the flop.
+      knockedOut: document.querySelectorAll('[data-piece="seat"] .grayscale').length,
+      // And what the felt is saying. During a run-out it narrates the action
+      // that got everybody all in; the result belongs to the end.
+      said: (document.querySelector('[aria-live="polite"] span')?.textContent ?? '').trim(),
       // And the money. It leaves only when the hand has finished being told.
       //
       // `pay-` and not any `[data-flight]`: chips fly three times in a hand —
@@ -155,15 +172,22 @@ test('an all-in shows the hands before it deals the board', async ({ page }) => 
   const dealt = shots.find((f) => f.board >= 5)
   expect(dealt, 'the board never finished').toBeTruthy()
 
-  // The hands are up while the board is still short. This is the whole claim.
-  const sweating = shots.filter((f) => f.handsUp >= 1 && f.board < 5)
-  expect(sweating.length, 'no frame had a hand up over an unfinished board').toBeGreaterThan(0)
+  // *Both* hands are up while the board is still short. This is the whole
+  // claim, and the count is the half of it that matters: an all-in is two
+  // people needing different cards, so one hand face up over an empty board is
+  // not a run-out being set up — it is the answer, printed early.
+  //
+  // Nobody mucks here. Neither player was ever allowed to fold, so neither has
+  // a decision left to protect, and every card room in the world tables them
+  // both (`_seats_that_cannot_muck`).
+  const sweating = shots.filter((f) => f.handsUp === 2 && f.board < 5)
+  expect(sweating.length, 'no frame had both hands up over an unfinished board').toBeGreaterThan(0)
 
   // And they were up before the first card of the run-out, not partway through
   // it: the flop lands on a table that already knows what it is looking at.
-  const firstUp = shots.find((f) => f.handsUp >= 1)!
+  const bothUp = shots.find((f) => f.handsUp === 2)!
   const firstCard = shots.find((f) => f.board > 0)!
-  expect(firstUp.at).toBeLessThan(firstCard.at)
+  expect(bothUp.at).toBeLessThan(firstCard.at)
 
   // Street by street, and unhurried. Each one on screen on its own, and long
   // enough to be a card rather than a flicker.
@@ -182,6 +206,26 @@ test('an all-in shows the hands before it deals the board', async ({ page }) => 
   const landed = (n: number) => shots.find((f) => f.board === n)!.at
   expect(landed(4) - landed(3)).toBeGreaterThan(600)
   expect(landed(5) - landed(4)).toBeGreaterThan(600)
+
+  // Nothing gives the ending away while the board is still short. Both of
+  // these arrive from the server in the response that ends the hand — the
+  // busts are recorded and the winner is named in the same step that deals the
+  // last three cards — so both used to be on screen before the flop was.
+  const early = shots.filter((f) => f.board < 5)
+  expect(
+    early.filter((f) => f.knockedOut > 0).length,
+    'a seat was greyed out before the board finished',
+  ).toBe(0)
+  expect(
+    early.filter((f) => /won the pot|split the pot/.test(f.said)).length,
+    'the winner was announced before the board finished',
+  ).toBe(0)
+
+  // And the river gets to land before it is read out. `card-arrive` takes
+  // 420ms, and the felt used to start naming the winner the moment React put
+  // the card in — over a card still turning edge-on.
+  const said = shots.find((f) => /won the pot|split the pot/.test(f.said))
+  if (said) expect(said.at - landed(5)).toBeGreaterThanOrEqual(300)
 
   // And then the answer, which is a separate act with a separate beat.
   //

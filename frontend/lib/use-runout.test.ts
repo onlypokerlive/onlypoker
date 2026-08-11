@@ -70,6 +70,14 @@ describe('useRunout', () => {
 
     act(() => void vi.advanceTimersByTime(river - turn))
     expect(result.current.board).toEqual(FULL)
+    // The river is on the felt and it is still turning over. `card-arrive`
+    // takes 420ms, and until it is done the board is not something anybody can
+    // read — so the run-out is not over either. This said `false` here, and
+    // the felt used it to decide it could stop narrating the hand and start
+    // announcing the winner: the answer, printed across a card still edge-on.
+    expect(result.current.revealing).toBe(true)
+
+    act(() => void vi.advanceTimersByTime(CARD_ARRIVAL_MS))
     expect(result.current.revealing).toBe(false)
     // Still says how long the board took, with the board already on the table.
     // It is a fact about the hand that ended, not a countdown: the showdown is
