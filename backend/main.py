@@ -30,12 +30,12 @@ import os
 import secrets
 import time
 import unicodedata
-from typing import Any
+from typing import Annotated, Any
 
 import fastapi
 import fastapi.middleware.cors
 import fastapi.responses
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 import poker
 
@@ -873,6 +873,22 @@ def _chat_view(
 # --------------------------------------------------------------------------- #
 # Request models
 # --------------------------------------------------------------------------- #
+def _something_to_call_them(value: str) -> str:
+    """A name with nothing visible in it is a seat nobody can refer to.
+
+    ``min_length`` counts a space, so "   " got a chair and drew an empty
+    plate. Trimmed here rather than only in the form, because the form is one
+    client and the table is shared.
+    """
+    name = value.strip()
+    if not any(unicodedata.category(c)[0] not in "ZC" for c in name):
+        raise ValueError("Enter a name.")
+    return name
+
+
+Name = Annotated[str, AfterValidator(_something_to_call_them)]
+
+
 class ChatSendBody(BaseModel):
     # Author identity is deliberately absent, and spoof-shaped extra fields are
     # rejected rather than silently ignored. The capability header is the only
@@ -895,7 +911,7 @@ class TableRules(BaseModel):
     rejects, which is the expensive direction.
     """
 
-    name: str = Field(min_length=1, max_length=40)
+    name: Name = Field(min_length=1, max_length=40)
     startingChips: int = Field(ge=1)
     smallBlind: int = Field(ge=1)
     bigBlind: int = Field(ge=1)
@@ -961,7 +977,7 @@ class TableRules(BaseModel):
 
 
 class CreateRoomBody(TableRules):
-    hostName: str = Field(min_length=1, max_length=20)
+    hostName: Name = Field(min_length=1, max_length=20)
     # Optional signed photo URL, prefilled from a signed-in player's profile or
     # a guest's uploaded selfie. Rendered as an <img src> at the table.
     hostAvatarUrl: str | None = Field(
@@ -984,7 +1000,7 @@ class SetRulesBody(TableRules):
 
 
 class JoinBody(BaseModel):
-    name: str = Field(min_length=1, max_length=20)
+    name: Name = Field(min_length=1, max_length=20)
     password: str = Field(min_length=1, max_length=64)
     # Names this attempt, so a retry after a lost response takes the same seat
     # back instead of a second one. See "Doing a thing once" above.
@@ -1234,7 +1250,15 @@ def _level_number(room: dict[str, Any], now: float) -> int:
 
 
 def _window_closes_at(room: dict[str, Any], until_level: int) -> float | None:
-    """When the blinds pass ``until_level``, or None if they never will."""
+    """When the blinds pass ``until_level``, or None if they never will.
+
+    Never is a real answer in two ways: blinds that do not move, and a window
+    that outlasts the ladder. The clock stops on the last rung, so "until level
+    99" on a fourteen-rung ladder has no moment to be written down — and a
+    moment worked out anyway lands in the past and stays due for ever.
+    """
+    if until_level >= len(room.get("blindSchedule") or []):
+        return None
     duration = _level_duration(room)
     index, started = _projected_level(room, _clock_now(room, time.time()))
     if not duration or started is None or index + 1 > until_level:
@@ -1338,6 +1362,11 @@ def _pass_the_host_role(room: dict[str, Any]) -> None:
     )
     if successor:
         room["hostId"] = successor
+        # And the old host's backup stops working, for the reason it does in a
+        # deliberate transfer — a stronger one, in fact. Recovery hands over
+        # whoever is host *now*, so a code left alive here is the previous
+        # host's key to somebody else's seat, credential and cards.
+        room["hostRecoveryHash"] = None
 
 
 def _remove_from_table(
@@ -1728,6 +1757,27 @@ def _seats_that_cannot_muck(state, live: list[int], pushed: list[int]) -> set[in
     return set(live) if len(live) - len(all_in) <= 1 else all_in
 
 
+def _anybody_was_all_in(room: dict[str, Any]) -> bool:
+    """Whether the board had to be run out over somebody with nothing behind.
+
+    The log answers for everybody who *said* it. A stack emptied by posting a
+    blind never appears there — a blind is not an action — so those are read
+    off the money: what a seat put in is what it was pushed less what it came
+    out ahead by, and a seat that put in everything it sat down with was all in.
+    """
+    if any(entry.get("allIn") for entry in room.get("actionLog") or []):
+        return True
+    stacks = dict(
+        zip(room.get("handPlayerIds") or [], room.get("handStartStacks") or [])
+    )
+    return any(
+        "delta" in entry
+        and entry.get("playerId") in stacks
+        and int(entry.get("won") or 0) - int(entry["delta"]) >= stacks[entry["playerId"]]
+        for entry in room.get("lastResults") or []
+    )
+
+
 def _handover_seconds(room: dict[str, Any]) -> int:
     """How long to sit on the hand that just ended before dealing the next.
 
@@ -1745,7 +1795,7 @@ def _handover_seconds(room: dict[str, Any]) -> int:
         return seconds
 
     seconds = HANDOVER_SHOWDOWN_SECONDS
-    if any(entry.get("allIn") for entry in room.get("actionLog") or []):
+    if _anybody_was_all_in(room):
         seconds += HANDOVER_ALL_IN_SECONDS
     if len(room.get("boardResults") or []) > 1:
         seconds += HANDOVER_SECOND_BOARD_SECONDS
@@ -1758,10 +1808,41 @@ def _handover_seconds(room: dict[str, Any]) -> int:
     return min(seconds, HANDOVER_MAX_SECONDS)
 
 
+def _back_in_play(room: dict[str, Any]) -> None:
+    """Somebody arrived, bought back in or sat down: is there a game again?
+
+    A table that had run out of players has an appointment to close, and that
+    appointment is what has to go: left standing it is due on every poll from
+    then on, and the hands that follow are played under a table that has
+    already announced its own ending.
+
+    A deal that is already on its way keeps its moment. Pushing it back for
+    every add-on made one player's purchase everybody else's wait.
+    """
+    if room["phase"] != "handover" or len(_eligible_player_ids(room)) < 2:
+        return
+    room["finishAt"] = None
+    room["closeAt"] = None
+    if not room.get("autoDealAt"):
+        _arm_auto_deal(room)
+
+
+def _close_after_the_hand(room: dict[str, Any]) -> None:
+    """Nobody left to play: end the night, once this hand has been looked at.
+
+    If the final hand is still on screen the appointment to close is already
+    made, and whatever brought us here — the loser going home, a card turned
+    over — is not a reason to take the hand away from everybody else.
+    """
+    if room.get("finishAt"):
+        return
+    _finish_tournament(room)
+
+
 def _arm_auto_deal(room: dict[str, Any]) -> None:
-    """Schedule the next deal, unless the table is stopped."""
+    """Schedule the next deal, unless the table is stopped or has nobody to deal."""
     on = int(room.get("autoDealSeconds", AUTO_DEAL_SECONDS) or 0)
-    if on and not _is_paused(room):
+    if on and not _is_paused(room) and len(_eligible_player_ids(room)) >= 2:
         room["autoDealAt"] = time.time() + _handover_seconds(room)
     else:
         room["autoDealAt"] = None
@@ -1868,9 +1949,18 @@ def _rack_up(room: dict[str, Any]) -> None:
         player["chips"] = room["startingChips"]
         player["rebuys"] = 0
         player["addOnTaken"] = False
+        # A bench the clock imposed ends with the tournament it was imposed in,
+        # strikes and all. Clearing only the flag left them absent from the
+        # next one with nothing on screen to say why. Stepping away on purpose
+        # is theirs, and stands.
+        if player.get("autoSatOut"):
+            player["sittingOut"] = False
         player["autoSatOut"] = False
+        player["missedTurns"] = 0
         player["leaving"] = False
-        player["timeBank"] = int(room.get("timeBankSeconds") or 0)
+        # Not refilled but forgotten: with no number of their own they have
+        # whatever the room says, which the host can still change in the lobby.
+        player.pop("timeBank", None)
     room["chipsIssued"] = room["startingChips"] * len(room["order"])
     room["chipsWithdrawn"] = 0
 
@@ -1899,6 +1989,16 @@ def _rack_up(room: dict[str, Any]) -> None:
     # tournament closes this one on its first poll.
     room["levelIndex"] = 0
     room["levelStartedAt"] = None
+    # And the blinds with the level. They are only rewritten by a deal, so the
+    # lobby went on reading last night's final ones — and since the host edits
+    # the rules from what the lobby reads, saving anything made them real.
+    schedule = room.get("blindSchedule") or []
+    if schedule:
+        room["smallBlind"] = schedule[0]["smallBlind"]
+        room["bigBlind"] = schedule[0]["bigBlind"]
+    room["bombPot"] = False
+    room["timedOutSeats"] = []
+    room["actorId"] = None
     room["actionDeadline"] = None
     room["autoDealAt"] = None
     room["finishAt"] = None
@@ -1926,7 +2026,11 @@ def _start_hand(room: dict[str, Any]) -> None:
     room["finishAt"] = None
     eligible = _eligible_player_ids(room)
     if len(eligible) < 2:
-        _finish_tournament(room)
+        # A lobby with one person in it is a tournament that has not begun, not
+        # one that has been won. Finishing it put up a podium of one and shut
+        # the door on whoever was still on their way.
+        if room["phase"] != "lobby":
+            _finish_tournament(room)
         raise fastapi.HTTPException(
             400, "Need at least two players with chips to start a hand."
         )
@@ -2139,11 +2243,12 @@ def _settle_hand(room: dict[str, Any], state) -> None:
     # with. Every other hand gets a pause to be looked at; this one gets the
     # same pause, and the schedule closes the room when it is up.
     if len(_eligible_player_ids(room)) < 2:
+        #
+        # What the screen says about it is `nightOver`, worked out in the view
+        # from this appointment. It used to be written into `lastHand`, which
+        # is the host's word and not ours: a rebuy or a late arrival brought
+        # the table back and every hand after it was announced as the last.
         room["finishAt"] = time.time() + _handover_seconds(room)
-        # Tell the frontend this is the last hand so it shows "Finishing the
-        # night…" instead of a "Deal next hand" button that would fail because
-        # there is only one player with chips left.
-        room["lastHand"] = True
     else:
         _arm_auto_deal(room)
 
@@ -2369,6 +2474,10 @@ def _finish_tournament(room: dict[str, Any], by_chips: bool = False) -> None:
         room["closeAt"] = _window_closes_at(room, int(room["rebuyLevels"]))
         room["actionDeadline"] = None
         room["autoDealAt"] = None
+        # This appointment has been kept — the answer was "not yet". Left in
+        # the past it is due on every poll until the window shuts, which is the
+        # congestion `_SCHEDULE` is written to make impossible.
+        room["finishAt"] = None
         return
     room["closeAt"] = None
     survivors.sort(key=lambda pid: -room["players"][pid]["chips"])
@@ -2466,7 +2575,9 @@ def _charge_the_time_bank(room: dict[str, Any], player_id: str, now: float) -> N
         return
     player = room["players"].get(player_id)
     if player is not None:
-        remaining = (room.get("actionDeadline") or now) - now
+        # On the table's clock, not the wall's: a decision answered while the
+        # table is stopped has not been spending anything since it stopped.
+        remaining = (room.get("actionDeadline") or now) - _clock_now(room, now)
         player["timeBank"] = max(0, int(remaining))
     room["bankRunning"] = False
 
@@ -2571,7 +2682,9 @@ def _scheduled_deal(room: dict[str, Any]) -> float | None:
     """
     if room.get("phase") != "handover" or _is_paused(room):
         return None
-    if not _anyone_at_the_table(room):
+    # An empty table is not dealt to — but a night whose last hand has been
+    # played is not waiting for a deal, it is waiting to say who won.
+    if not _anyone_at_the_table(room) and not _no_more_hands(room):
         return None
     return room.get("autoDealAt") or None
 
@@ -2806,8 +2919,11 @@ def _run_break_end(room: dict[str, Any]) -> bool:
 
 
 def _run_finish(room: dict[str, Any]) -> bool:
-    """The last hand has been looked at for long enough. Call it."""
-    _finish_tournament(room)
+    """The last hand has been looked at for long enough. Call it.
+
+    A host who called the night is not waiting for anybody to buy back in.
+    """
+    _finish_tournament(room, by_chips=room.get("lastHandNumber") is not None)
     return True
 
 
@@ -2865,7 +2981,11 @@ _SCHEDULE = (
 # bank, carrying out a standing instruction, dealing, closing — is the table
 # playing, and a stopped table is not playing. Without this the host pauses for
 # a pizza and comes back to three players folded by a clock that never stopped.
-_WHILE_STOPPED = ("break",)
+#
+# And saying who won, because that is not playing either: the hand is over and
+# the winner is decided. See `_scheduled_finish`, which always said so — this
+# list did not.
+_WHILE_STOPPED = ("break", "finish")
 
 
 def _work_due(room: dict[str, Any], now: float) -> list[str]:
@@ -3156,6 +3276,17 @@ def _build_view(room: dict[str, Any], viewer_id: str | None) -> dict[str, Any]:
             # No hand after this one. Shown to everybody, not just the host:
             # knowing it is the last hand changes how it is played.
             "lastHand": bool(room.get("lastHand")),
+            # There is nothing left to deal: this pause ends in the placings.
+            # Not the same as the line above — called between hands, the last
+            # hand is still to be played and the host still needs the button.
+            "nightOver": room["phase"] == "handover"
+            and bool(room.get("finishAt") or _no_more_hands(room)),
+            # One player left, and somebody else still entitled to come back.
+            # Neither "dealing" nor "finishing", which is what it used to say.
+            "waitingForRebuy": room["phase"] == "handover"
+            and not room.get("finishAt")
+            and not _no_more_hands(room)
+            and len(_eligible_player_ids(room)) < 2,
             # How far the blinds move when they move. Rooms made before there
             # was a choice climbed the standard one, which is still its name.
             "blindLadder": room.get("blindLadder") or DEFAULT_BLIND_LADDER,
@@ -3278,11 +3409,15 @@ def _build_view(room: dict[str, Any], viewer_id: str | None) -> dict[str, Any]:
             for s in (room.get("runoutSeats") or [])
             if s < len(hand_ids)
         ],
-        "runoutDeadline": room.get("runoutDeadline"),
+        "runoutDeadline": None if _is_paused(room) else room.get("runoutDeadline"),
         "level": _level_view(room, now),
         # Every clock is an absolute server timestamp; the client subtracts
         # serverTime to stay correct even when a device's clock is off.
-        "actionDeadline": room.get("actionDeadline"),
+        #
+        # And a stopped table has none. The deadline it stopped with is still
+        # stored — the time bank is read off it — but published, every phone
+        # counted it down to "Folding in 1s" over a table that was not moving.
+        "actionDeadline": None if _is_paused(room) else room.get("actionDeadline"),
         # When this handover ends, whichever way it ends.
         #
         # It is the same pause either way — `_handover_seconds` decides both —
@@ -3626,7 +3761,7 @@ async def join_room(
                 "roomId": room_id,
                 "playerId": seen["playerId"],
                 "token": seen["token"],
-                "isHost": False,
+                "isHost": seen["playerId"] == room["hostId"],
             }
 
         now = time.time()
@@ -3657,13 +3792,14 @@ async def join_room(
         # Into the rotation where they are sitting, not at the end of the queue:
         # ``order`` is what the button walks round.
         _seat_in_order(room, player_id)
+        # An empty lobby has nobody holding its controls, and the first person
+        # through the door is who picks them up.
+        _pass_the_host_role(room)
         # A latecomer cannot be dealt into a hand already in progress —
         # ``_eligible_player_ids`` is read at the deal — so nothing else is
         # needed to keep them out of it. But a table that had run dry and was
         # sitting on its hands now has somebody to play with again.
-        if room["phase"] == "handover" and not room.get("autoDealAt"):
-            if len(_eligible_player_ids(room)) >= 2:
-                _arm_auto_deal(room)
+        _back_in_play(room)
         _keep_receipt(
             room,
             body.requestId,
@@ -3676,7 +3812,7 @@ async def join_room(
         "roomId": room_id,
         "playerId": player_id,
         "token": token,
-        "isHost": False,
+        "isHost": player_id == room["hostId"],
     }
 
 
@@ -3742,7 +3878,7 @@ async def kick_player(
             _remove_from_table(room, body.targetId, withdraw=True, kicked=True)
 
         if room["phase"] != "lobby" and len(_eligible_player_ids(room)) < 2:
-            _finish_tournament(room)
+            _close_after_the_hand(room)
         await save_room(room)
         return _build_view(room, body.playerId)
 
@@ -3796,7 +3932,7 @@ async def leave_table(
         else:
             _remove_from_table(room, body.playerId, withdraw=True)
             if len(_eligible_player_ids(room)) < 2:
-                _finish_tournament(room)
+                _close_after_the_hand(room)
         _keep_receipt(room, body.requestId, {})
         await save_room(room)
         # Built for the leaver, however little is left of their seat. A view is
@@ -3879,9 +4015,7 @@ async def rebuy(
             int(room["startingChips"]) if body.action == "add-on" else _rebuy_stack(room),
         )
         # A table that had given up waiting has a game again.
-        room["closeAt"] = None
-        if room["phase"] == "handover" and len(_eligible_player_ids(room)) >= 2:
-            _arm_auto_deal(room)
+        _back_in_play(room)
         _keep_receipt(room, body.requestId, {})
         await save_room(room)
         return _build_view(room, body.playerId)
@@ -4205,8 +4339,16 @@ async def show_cards(
         # claimed, so the same settlement runs again — it is idempotent.
         _pay_seven_deuce(room)
         _record_busts(room)
-        if len(_eligible_player_ids(room)) < 2:
-            _finish_tournament(room)
+        if (
+            len(_eligible_player_ids(room)) < 2
+            and not room.get("finishAt")
+            and not room.get("closeAt")
+        ):
+            # The bonus just took somebody's last chips, which makes this the
+            # hand that ends the night — so it gets the pause every other hand
+            # that ends one gets, instead of a podium in the same response.
+            room["autoDealAt"] = None
+            room["finishAt"] = time.time() + _handover_seconds(room)
         await save_room(room)
         return _build_view(room, body.playerId)
 
@@ -4273,9 +4415,10 @@ async def get_state(
     if stale_heartbeat or _work_due(room, now):
         try:
             await _tick_under_lock(room_id, playerId)
-        except RoomBusy:
-            # Somebody else is already updating this room; show what we read and
-            # pick the change up on the next poll a moment from now.
+        except (RoomBusy, LockLost):
+            # Somebody else is already updating this room, or took over from us
+            # while we were; show what we read and pick the change up on the
+            # next poll a moment from now.
             return _build_view(room, playerId)
         room = await load_room(room_id) or room
     return _build_view(room, playerId)
@@ -4323,6 +4466,11 @@ async def start_hand(
             raise fastapi.HTTPException(400, "That was the last hand.")
         if room.get("breakUntil") and time.time() < room["breakUntil"]:
             raise fastapi.HTTPException(400, "The table is on a break.")
+        if _is_paused(room):
+            # Dealing *is* starting the table again. A hand put down on a
+            # stopped one has no clock under it, fires nobody's plans and waits
+            # for ever on the first player who stepped away.
+            _resume_table(room, time.time())
         try:
             _start_hand(room)
         except fastapi.HTTPException:
@@ -4392,7 +4540,10 @@ async def take_action(
             return _build_view(room, body.playerId)
         # Settle any expired shot clock first, so a late action can't jump the
         # queue ahead of the fold it already earned.
-        timeout = _apply_timeouts(room)
+        # Unless the table is stopped, when no clock is running to expire: the
+        # polls know that from `_work_due`, and this is the one caller that
+        # does not go through it.
+        timeout = None if _is_paused(room) else _apply_timeouts(room)
         if timeout:
             await save_room(room)
         # Deliberately *not* dealing the next hand here. Doing so would let a
@@ -4450,6 +4601,10 @@ async def take_action(
         # bench the clock imposed. A sit-out they chose themselves stands.
         actor_player = room["players"][body.playerId]
         actor_player["missedTurns"] = 0
+        # Whatever they had planned was for this decision, and they have just
+        # made it themselves. Left armed it fires on the next one — and "call
+        # any" then pays a bet they have never seen.
+        actor_player.pop("preAction", None)
         if actor_player.get("autoSatOut"):
             actor_player["autoSatOut"] = False
             actor_player["sittingOut"] = False
@@ -4616,12 +4771,7 @@ async def toggle_sit_out(
             # Their return may be what makes the table playable again. Without
             # re-arming, everyone sits on "Dealing the next hand…" forever
             # because the countdown was cancelled when the table ran dry.
-            if (
-                room["phase"] == "handover"
-                and not room.get("autoDealAt")
-                and len(_eligible_player_ids(room)) >= 2
-            ):
-                _arm_auto_deal(room)
+            _back_in_play(room)
         if flipping:
             _keep_receipt(room, body.requestId, {})
         await save_room(room)
@@ -4696,6 +4846,16 @@ async def control_table(
                     0 if room["phase"] == "hand" else 1
                 )
             room["lastHand"] = True
+            if (
+                room["phase"] == "handover"
+                and not room.get("finishAt")
+                and len(_eligible_player_ids(room)) < 2
+            ):
+                # Nobody to play that hand: the table is only still open for
+                # somebody who could buy back in. The host saying "that's it"
+                # is the end of the wait — and with blinds that never move, the
+                # only end it has.
+                _finish_tournament(room, by_chips=True)
         elif body.action == "keep-playing":
             if room["phase"] == "finished":
                 raise fastapi.HTTPException(
