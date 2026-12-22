@@ -345,6 +345,27 @@ def pushed_by_board(state, seats: int) -> list[list[int]]:
     return out
 
 
+def split_boards(state) -> list[bool]:
+    """Whether any pot on each board was shared, in board order.
+
+    Two names on one board is not the same as a chop: with somebody short and
+    all in there are two pots, and each can go to a different hand without
+    anything being shared. ``pushed_by_board`` cannot tell those apart — it says
+    who was paid — so the pushes are asked again, one pot at a time.
+    """
+    count = max(1, int(getattr(state, "board_count", 1) or 1))
+    out = [False] * count
+    for op in state.operations:
+        if not isinstance(op, ChipsPushing):
+            continue
+        if sum(1 for amount in op.amounts if amount > 0) < 2:
+            continue
+        for board in range(count) if op.board_index is None else [op.board_index]:
+            if board < count:
+                out[board] = True
+    return out
+
+
 def pot_total(state, hand_start_stacks: list[int]) -> int:
     """Chips already collected into the pot (excludes chips currently bet in
     front of players on the active street)."""

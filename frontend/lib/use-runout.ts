@@ -113,6 +113,11 @@ export function useRunout(view: GameView | null): Runout {
 
     const from = seenLength.current
     seenLength.current = length
+    // Only a hand that was shown down has anything to run out. A board that
+    // jumped two streets with the hand still going is a phone that was locked
+    // for a while: held back, the flop came out card by card on your own turn
+    // with the clock running, under a hand your band had already named.
+    if (view.phase === 'hand' || !view.wentToShowdown) return
     // How long the hands take to turn over, which is what the first card waits
     // for. Taken from the server's `showOrder` — the same list `use-showdown`
     // times the reveal from, so the two clocks cannot disagree about when the
@@ -128,6 +133,7 @@ export function useRunout(view: GameView | null): Runout {
       ),
       handsUpMs,
       boards,
+      atLeast: 1,
     })
     if (!beats.length) return
 

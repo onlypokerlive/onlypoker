@@ -69,6 +69,12 @@ export function PreActions({
     }
   }, [view.preAction])
 
+  // And a guess is about the moment it was made in. A plan can be set and spent
+  // between two polls, in which case the server never says anything but `null`
+  // and nothing above notices — the button stayed lit over a plan that had
+  // already fired.
+  useEffect(() => setPending(undefined), [view.turnId, view.handNumber])
+
   const chosen = pending !== undefined ? pending : (view.preAction ?? null)
 
   // Only while there is a hand you are in and it is somebody else's turn.

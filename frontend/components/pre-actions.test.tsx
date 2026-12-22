@@ -132,3 +132,25 @@ describe('when there is no turn coming', () => {
     expect(screen.queryByRole('button')).toBeNull()
   })
 })
+
+describe('a plan that was spent between two polls', () => {
+  it('stops looking armed once the turn it was for has gone by', async () => {
+    vi.spyOn(pokerApi, 'setPreAction').mockResolvedValue({} as never)
+    const at = (turnId: number) => (
+      <PreActions
+        view={gameView({ phase: 'hand', actorId: 'p1', turnId, preAction: null })}
+        roomId="ABC123"
+        onDone={() => {}}
+        session={session}
+      />
+    )
+    const { rerender } = render(at(1))
+    await userEvent.click(screen.getByRole('button', { name: 'Check / fold' }))
+    // Set and used up before this phone asked again: the server has only ever
+    // said `null`, so nothing but the turn moving on can say it is over.
+    rerender(at(3))
+    expect(
+      screen.getByRole('button', { name: 'Check / fold' }).getAttribute('aria-pressed'),
+    ).toBe('false')
+  })
+})

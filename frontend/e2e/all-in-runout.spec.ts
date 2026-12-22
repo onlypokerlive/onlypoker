@@ -189,6 +189,17 @@ test('an all-in shows the hands before it deals the board', async ({ page }) => 
   const firstCard = shots.find((f) => f.board > 0)!
   expect(bothUp.at).toBeLessThan(firstCard.at)
 
+  // Printed to the size of the card and not to a size of its own. The table
+  // sets one with the other, and for a while the glyphs ignored it: 8px ranks
+  // on a 30px card, on the one row everybody at the table is reading.
+  const print = await page.evaluate(() => {
+    const card = document.querySelector('[data-testid="board"] .card-face')
+    const rank = card?.querySelector('b')
+    if (!card || !rank) return null
+    return parseFloat(getComputedStyle(rank).fontSize) / (card as HTMLElement).offsetWidth
+  })
+  if (print != null) expect(print).toBeGreaterThan(0.38)
+
   // Street by street, and unhurried. Each one on screen on its own, and long
   // enough to be a card rather than a flicker.
   //

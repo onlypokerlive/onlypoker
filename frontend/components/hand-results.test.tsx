@@ -100,7 +100,7 @@ describe('the line above the pot', () => {
         { playerId: 'a', name: 'Ana', delta: -80, won: 20 },
         { playerId: 'b', name: 'Beto', delta: 80, won: 180 },
       ]),
-    ).toContain('Beto')
+    ).toBe('Ana (20 back), Beto (+80) won the pot')
   })
 
   it('says nothing about a hand nobody has finished', () => {

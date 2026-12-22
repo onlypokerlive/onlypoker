@@ -241,3 +241,15 @@ describe('two thumbs on the same glass', () => {
     expect(onMuck).not.toHaveBeenCalled()
   })
 })
+
+describe('a hand taken away with a thumb still on it', () => {
+  it('puts the peek away, because the release never comes', () => {
+    // The clock folds you while you are looking: the button that owned the
+    // pointer goes with the cards, and the next hand was dealt face up.
+    const { rail, rerender, onRevealChange } = hand()
+    down(rail)
+    onRevealChange.mockClear()
+    rerender(<HoleCards cards={null} revealed onRevealChange={onRevealChange} />)
+    expect(onRevealChange).toHaveBeenCalledWith(false)
+  })
+})

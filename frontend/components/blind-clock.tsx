@@ -14,7 +14,12 @@ import type { GameView } from '@/lib/poker-api'
  */
 export function BlindClock({ view }: { view: GameView }) {
   const level = view.level
-  const secondsLeft = useSecondsLeft(view.levelEndsAtMs)
+  // Held still with the table. Every poll restates the same frozen number and
+  // the countdown went on running between them, so through a whole break it
+  // lost a second and jumped back — over the line saying the blinds are not
+  // going up.
+  const ticking = useSecondsLeft(view.paused ? null : view.levelEndsAtMs)
+  const secondsLeft = view.paused ? (level?.secondsLeft ?? null) : ticking
 
   if (!level) {
     return (

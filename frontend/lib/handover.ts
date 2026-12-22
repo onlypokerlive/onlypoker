@@ -1,21 +1,39 @@
 export type HandoverState =
-  | { kind: 'finishing'; label: 'Finishing the night…' }
+  | { kind: 'finishing'; label: string }
   | { kind: 'host'; label: string }
   | { kind: 'guest'; label: string }
 
-/** The single truthful primary state between hands, with final-hand priority. */
+/**
+ * The single truthful primary state between hands, with final-hand priority.
+ *
+ * `nightOver` and not `lastHand`: called between hands, the last hand is still
+ * to be dealt, and saying "finishing" there took the deal button away from the
+ * one person who needed it.
+ */
 export function handoverState({
-  lastHand,
+  nightOver,
+  waitingForRebuy = false,
+  revealing = false,
   isHost,
   paused,
   autoDealIn,
 }: {
-  lastHand: boolean
+  nightOver: boolean
+  /** One player left, and somebody who busted can still come back. */
+  waitingForRebuy?: boolean
+  /** The board is still being dealt out over an all-in. */
+  revealing?: boolean
   isHost: boolean
   paused: boolean
   autoDealIn: number | null
 }): HandoverState {
-  if (lastHand) return { kind: 'finishing', label: 'Finishing the night…' }
+  // Before anything else, because everything else is the answer: heads-up,
+  // "finishing the night" over an empty board says who is about to lose.
+  if (revealing) return { kind: 'finishing', label: 'Running it out…' }
+  if (nightOver) return { kind: 'finishing', label: 'Finishing the night…' }
+  if (waitingForRebuy) {
+    return { kind: 'finishing', label: 'Waiting for somebody to buy back in…' }
+  }
   if (isHost) {
     return {
       kind: 'host',

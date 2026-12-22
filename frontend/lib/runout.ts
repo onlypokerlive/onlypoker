@@ -26,11 +26,16 @@ function streetOf(size: number): number {
  * Empty when the board advanced by a single street, which is the normal case
  * and must not be animated: a flop arriving after somebody called is not a
  * run-out, and pausing on it would put a delay in every hand.
+ *
+ * `atLeast` is how a caller who *knows* it is a run-out says so. All in on the
+ * turn there is one card to come, one street, and it is the card the whole hand
+ * is waiting for — judged by the count alone it landed with the winner already
+ * named over it.
  */
-export function runoutSteps(from: number, to: number): number[] {
+export function runoutSteps(from: number, to: number, atLeast = 2): number[] {
   const start = streetOf(from)
   const end = streetOf(to)
-  if (end - start < 2) return []
+  if (end - start < atLeast) return []
   return BOARD_SIZES.slice(start + 1, end + 1)
 }
 
@@ -141,9 +146,10 @@ export function runoutBeats(
     pauseSeconds,
     handsUpMs = 0,
     boards = 1,
-  }: { pauseSeconds: number; handsUpMs?: number; boards?: number },
+    atLeast = 2,
+  }: { pauseSeconds: number; handsUpMs?: number; boards?: number; atLeast?: number },
 ): RunoutBeat[] {
-  const steps = runoutSteps(from, to)
+  const steps = runoutSteps(from, to, atLeast)
   if (!steps.length) return []
 
   // One run of streets per board, one board after the other. See

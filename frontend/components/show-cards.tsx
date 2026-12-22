@@ -1,7 +1,8 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Check, Eye } from "lucide-react"
+import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { PlayingCard } from "@/components/playing-card"
@@ -46,6 +47,8 @@ export function ShowCards({
    * screen rather than a default this component invented.
    */
   const [picked, setPicked] = useState<number[] | null>(null)
+  // The cards under your thumb were the last hand's.
+  useEffect(() => setPicked(null), [view.handNumber, view.phase])
   const you = view.you
 
   const planning = view.phase === "hand"
@@ -78,6 +81,11 @@ export function ShowCards({
       // is about the hand the player was looking at, not the next one.
       await pokerApi.showCards(roomId, you!.id, indices, view.handNumber, session?.token)
       onShown()
+    } catch (e) {
+      // It did not take, so it is not on screen as if it had: a card somebody
+      // believes they have shown, or believes they have taken back.
+      setPicked(null)
+      toast.error(e instanceof Error ? e.message : "Those cards did not turn over.")
     } finally {
       setBusy(false)
     }
@@ -96,7 +104,9 @@ export function ShowCards({
     if (planning) void send(list)
   }
 
-  const count = selected.size
+  // What tapping the button would actually turn over. A card already public
+  // stays picked underneath, and counted it offered to show it a second time.
+  const count = [...selected].filter((i) => !shown.has(i)).length
   return (
     // One row: the cards on the left, what tapping them does on the right.
     //
@@ -174,7 +184,7 @@ export function ShowCards({
           size="sm"
           className="h-8 shrink-0 px-3"
           disabled={busy || count === 0}
-          onClick={() => void send([...selected])}
+          onClick={() => void send([...selected].filter((i) => !shown.has(i)))}
         >
           {count === 0 ? "Show" : count === 1 ? "Show it" : "Show both"}
         </Button>

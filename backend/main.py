@@ -2155,8 +2155,9 @@ def _settle_hand(room: dict[str, Any], state) -> None:
         {
             "cards": cards,
             "winners": [room["players"][hand_ids[s]]["name"] for s in seats],
+            "split": split,
         }
-        for cards, seats in zip(dealt, per_board)
+        for cards, seats, split in zip(dealt, per_board, poker.split_boards(state))
     ]
 
     # Read off the engine rather than netted out of the deltas: winning a pot

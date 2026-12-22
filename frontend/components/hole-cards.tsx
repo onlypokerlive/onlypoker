@@ -47,6 +47,9 @@ const OUT = -4
 const CARRY_AT = 44
 const MUCK_AT = 96
 
+/** The target drawn above the band while a hand is being thrown away. */
+const MUCK_TARGET_H = 64
+
 /**
  * Your hand: pull it out from under the lip of the rail, or throw it away.
  *
@@ -121,6 +124,15 @@ export function HoleCards({
    * number, and the moment they disagree the gesture stops reading as physical.
    */
   const [carry, setCarry] = useState<{ x: number; y: number; travel: number } | null>(null)
+  /**
+   * Where the band is, for the target drawn above it.
+   *
+   * In the viewport's coordinates and not the band's, because the zone the band
+   * sits at the top of clips: positioned inside it, the target that says "let
+   * go to fold" was drawn entirely outside the only box allowed to show it.
+   */
+  const bandRef = useRef<HTMLDivElement>(null)
+  const [band, setBand] = useState<{ left: number; width: number; top: number } | null>(null)
   // The unmount cleanup must hide the cards with whatever callback is current,
   // not the one captured when the component first rendered.
   const hideRef = useRef(onRevealChange)
@@ -148,6 +160,22 @@ export function HoleCards({
     },
     [],
   )
+
+  // The hand left while a thumb was on it — the clock folded it, or it ended.
+  // The button that owned the pointer is gone with the cards, so its release
+  // never arrives: nothing else is going to put the peek away.
+  const held = !!cards?.length
+  const wasHeld = useRef(held)
+  useEffect(() => {
+    if (wasHeld.current && !held) {
+      clearTapTimer()
+      dropFallback()
+      gesture.current = null
+      setCarry(null)
+      hideRef.current(false)
+    }
+    wasHeld.current = held
+  }, [held])
 
   const armed = canMuck && carry !== null && carry.travel >= MUCK_AT
 
@@ -207,6 +235,10 @@ export function HoleCards({
     if (travel < CARRY_AT) {
       if (carry) setCarry(null)
       return
+    }
+    if (!carry) {
+      const box = bandRef.current?.getBoundingClientRect()
+      setBand(box ? { left: box.left, width: box.width, top: box.top } : null)
     }
     setCarry({ x: e.clientX, y: e.clientY, travel })
   }
@@ -294,18 +326,23 @@ export function HoleCards({
   return (
     // Named so the fit test can find its top edge. The zone above clips in
     // silence, and this band is what it clips first — see `data-own-zone`.
-    <div data-peek-band className={cn('relative', className)}>
+    <div ref={bandRef} data-peek-band className={cn('relative', className)}>
       {/* The target, above the line that divides your zone from the table —
           which is where a muck goes at a real table, and which is also the only
           place it can go: the band itself is where the thumb started, so a
           target drawn inside it would be under the hand making the gesture. */}
-      {carry && (
+      {carry && band && (
         <div
+          data-muck-target
+          style={{ left: band.left, width: band.width, top: band.top - MUCK_TARGET_H - 8, height: MUCK_TARGET_H }}
           className={cn(
-            'pointer-events-none absolute inset-x-0 bottom-full z-30 mb-2 flex h-16 items-center justify-center rounded-xl border-2 border-dashed text-[13px] font-semibold uppercase tracking-wider transition-colors',
+            'pointer-events-none fixed z-30 flex items-center justify-center rounded-xl border-2 border-dashed text-[13px] font-semibold uppercase tracking-wider transition-colors',
             armed
-              ? 'border-destructive bg-destructive/20 text-destructive'
-              : 'border-border/70 bg-background/70 text-muted-foreground',
+              // Solid, because it lands on top of your own plate: the one line
+              // on the screen that says letting go cannot be undone was dark
+              // red over your name.
+              ? 'border-destructive bg-destructive/95 text-white'
+              : 'border-border/70 bg-background/90 text-foreground',
           )}
           aria-hidden
         >

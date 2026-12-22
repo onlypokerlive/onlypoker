@@ -101,14 +101,21 @@ export function litBeats(
  * A chop is "Split" rather than both names: two names do not fit next to five
  * cards on a 320px phone, and the interesting fact about a split board is that
  * it was split.
+ *
+ * Two winners is not the same thing as a chop, though. With somebody short and
+ * all in there are two pots on each board and each can go to a different hand;
+ * nothing was shared, and both names is the truth even if it is cut short. The
+ * server says which it was. One that does not is read the way it always was.
  */
 export function boardWinner(
-  results: { winners: string[] }[],
+  results: { winners: string[]; split?: boolean }[],
   index: number,
 ): string | null {
-  const winners = results[index]?.winners ?? []
+  const result = results[index]
+  const winners = result?.winners ?? []
   if (!winners.length) return null
-  return winners.length === 1 ? winners[0] : 'Split'
+  if (winners.length === 1) return winners[0]
+  return result.split === false ? winners.join(' & ') : 'Split'
 }
 
 export function revealDurationMs(hands: number): number {

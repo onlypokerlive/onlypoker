@@ -5,9 +5,11 @@ import {
   potAfterCall,
   presets,
   raiseToForFraction,
+  sizingContext,
   snapToPreset,
   type SizingContext,
 } from '@/lib/bet-sizing'
+import { gameView, player } from '@/lib/test-fixtures'
 
 function ctx(overrides: Partial<SizingContext> = {}): SizingContext {
   return {
@@ -144,5 +146,28 @@ describe('inBigBlinds', () => {
 
   it('says nothing without a big blind to divide by', () => {
     expect(inBigBlinds(100, 0)).toBe('')
+  })
+})
+
+describe('whether anybody has opened', () => {
+  const facing = (bet: number, callAmount: number) =>
+    sizingContext(
+      gameView({
+        street: 'preflop',
+        you: player({ id: 'me', isYou: true, bet }),
+        legal: { canFold: true, canCheck: false, canRaise: true, callAmount, minRaise: 30, maxRaise: 1000 },
+      }),
+    )!.preflopUnopened
+
+  it('knows a minimum raise is a raise, from the big blind', () => {
+    // Ten in, ten more to call: owing exactly one big blind is what an unopened
+    // pot looks like to everybody else, and it offered "2x" facing a 2x.
+    expect(facing(10, 10)).toBe(false)
+  })
+
+  it('still offers opening sizes in an unopened pot', () => {
+    expect(facing(0, 10)).toBe(true)
+    expect(facing(5, 5)).toBe(true)
+    expect(facing(10, 0)).toBe(true)
   })
 })

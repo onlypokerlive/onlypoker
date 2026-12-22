@@ -435,3 +435,34 @@ def test_a_name_has_to_have_something_in_it(client, clock, name):
         f"/api/rooms/{room['roomId']}/join", json={"name": name, "password": "secret"}
     )
     assert refused.status_code == 422
+
+
+def test_two_pots_on_one_board_are_not_a_split_pot():
+    """Run twice with somebody short: one board, two pots, two winners — and
+    nothing shared. The felt called it "Split"."""
+    import random
+
+    seen = {True: 0, False: 0}
+    for seed in range(400):
+        if all(seen.values()):
+            break
+        random.seed(seed)
+        engine = main.poker.create_hand([100, 300, 300], 5, 10, run_it_twice=True)
+        while engine.status and engine.actor_index is not None:
+            legal = main.poker.legal_actions(engine)
+            if legal["canRaise"]:
+                main.poker.apply_action(engine, "raise", legal["maxRaise"])
+            else:
+                main.poker.apply_action(engine, "call")
+        for _ in list(main.poker.runout_choosers(engine)):
+            main.poker.choose_runout(engine, 2)
+        winners = main.poker.pushed_by_board(engine, 3)
+        split = main.poker.split_boards(engine)
+        assert len(split) == len(winners) == 2
+        for who, shared in zip(winners, split):
+            if len(who) == 1:
+                assert not shared
+            else:
+                seen[shared] += 1
+    assert seen[False], "never saw two pots go two ways"
+    assert seen[True], "never saw a chop"

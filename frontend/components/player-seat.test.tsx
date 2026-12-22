@@ -77,3 +77,11 @@ describe('the position tag', () => {
     expect(screen.getByText('BB')).toBeInTheDocument()
   })
 })
+
+describe('initials', () => {
+  it('draws a whole emoji and not half of one', () => {
+    const { container } = seat({ name: '🦊 Fox' })
+    expect(container.textContent).toContain('🦊F')
+    expect(container.textContent).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+  })
+})

@@ -48,9 +48,15 @@ const MINE: ReadonlySet<TableEvent> = new Set<TableEvent>(['yourTurn'])
  * here it landed on the response, up to five seconds before a single chip
  * moved: a sound for something that had not happened yet.
  *
- * So `poker-table` says this one, in `payOut`, at the instant the chips leave.
+ * So `poker-table` says these: the pot in `payOut`, at the instant the chips
+ * leave, and a player going out once the hand has finished being told.
  */
-const SAID_BY_THE_TABLE: ReadonlySet<TableEvent> = new Set<TableEvent>(['potWon'])
+const SAID_BY_THE_TABLE: ReadonlySet<TableEvent> = new Set<TableEvent>([
+  'potWon',
+  // The same response again: heard here, a bust was announced before the flop
+  // of the all-in that was about to cause it.
+  'elimination',
+])
 
 /** Whether this phone, set this way, says anything about this moment. */
 export function audible(mode: SoundMode, event: TableEvent): boolean {

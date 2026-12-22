@@ -226,6 +226,10 @@ export interface RoomView {
     breakMinutes: number
     /** No hand after this one. Everybody is told, not just the host. */
     lastHand: boolean
+    /** This pause ends in the placings: there is nothing left to deal. */
+    nightOver?: boolean
+    /** One player left with chips, and somebody can still buy back in. */
+    waitingForRebuy?: boolean
     /** Whether anybody can take their chips and go home early. */
     allowLeaving: boolean
     /** Whether the door is still open to somebody turning up now. */
@@ -267,8 +271,11 @@ export interface RoomView {
   board: string[]
   /** Every board dealt. One entry on every hand that ran once. */
   boards: string[][]
-  /** What each board came to, once the hand is over. */
-  boardResults: { cards: string[]; winners: string[] }[]
+  /**
+   * What each board came to, once the hand is over. `split` tells a chop from
+   * two pots on one board going to two different hands.
+   */
+  boardResults: { cards: string[]; winners: string[]; split?: boolean }[]
   pot: number
   /**
    * The pot broken out, main first, and who can win each. Sums to `pot`.
@@ -418,7 +425,7 @@ export interface GameView {
   players: PlayerView[]
   board: string[]
   boards: string[][]
-  boardResults: { cards: string[]; winners: string[] }[]
+  boardResults: { cards: string[]; winners: string[]; split?: boolean }[]
   /** Players being asked whether to deal the rest of the board twice. */
   runoutSeats: string[]
   /** You are one of them. */
@@ -483,7 +490,14 @@ export function resultsMessage(results: HandResult[]): string | null {
   if (chopped) {
     return `${winners.map((w) => w.name).join(" and ")} split the pot`
   }
-  const names = winners.map((w) => `${w.name} (+${w.delta.toLocaleString()})`)
+  // The plus belongs to somebody who finished ahead. A side pot can go to a
+  // player who is still down on the hand, and "(+-80)" is not a number — what
+  // they took is the thing worth saying about them.
+  const names = winners.map((w) =>
+    w.delta > 0
+      ? `${w.name} (+${w.delta.toLocaleString()})`
+      : `${w.name} (${w.won.toLocaleString()} back)`,
+  )
   // Who and how much, and nothing else. What the hand was *won with* used to
   // be spelled out here too, and it was said twice: the winner's own plate
   // names it at the moment their five cards light up, an inch from the cards
