@@ -8,7 +8,7 @@ import { IdentityPhoto } from '@/components/identity-photo'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
-import { clearJoinAttempt, loadSession, pokerApi, saveSession } from '@/lib/poker-api'
+import { ApiError, clearJoinAttempt, loadSession, pokerApi, saveSession } from '@/lib/poker-api'
 import {
   failureCategory,
   recordHostContinuity,
@@ -65,6 +65,7 @@ export function JoinRoomForm({
 
     setLoading(true)
     try {
+      const held = loadSession(roomId)
       const session =
         as === 'player'
           ? await pokerApi.joinRoom(
@@ -73,27 +74,41 @@ export function JoinRoomForm({
               password.trim(),
               // If this device still holds a credential for this table, it is
               // the same person coming back to it, not a new arrival.
-              loadSession(roomId)?.token,
+              held?.removedToken ?? held?.token,
               avatarUrl,
             )
           : await pokerApi.watchRoom(roomId, password.trim())
-      const held = loadSession(roomId)
+      let removedToken = held?.removedToken
       if (as === 'spectator' && held && !held.spectator) {
         // This device already has a seat here. Watching hands out a different
         // credential, and saving it over this one is losing the seat for good:
         // nothing else can prove it was theirs. The table shows them everything
-        // a spectator sees, so back to it is the same answer without the cost —
-        // and if that seat is gone, the table says so and clears it.
-        clearJoinAttempt(roomId)
-        router.push(`/room/${roomId}`)
-        return
+        // a spectator sees, so back to it is the same answer without the cost.
+        //
+        // Unless that seat is gone, which only the table can say. Sent back to
+        // it anyway, somebody the host had removed bounced straight here again
+        // with nothing on screen to explain it.
+        const refused = await pokerApi
+          .getState(roomId, held.playerId, held.token)
+          .then(() => null)
+          .catch((e: unknown) =>
+            e instanceof ApiError && (e.isAuthFailure || e.isRemoved) ? e : null,
+          )
+        if (!refused) {
+          clearJoinAttempt(roomId)
+          router.push(`/room/${roomId}`)
+          return
+        }
+        if (refused.isRemoved) removedToken = held.token
       }
       // Coming back to a seat returns the seat and not its backup code, which
       // only this device has a copy of.
       saveSession(
         held?.playerId === session.playerId && held.recoveryCode && !session.recoveryCode
           ? { ...session, recoveryCode: held.recoveryCode }
-          : session,
+          : as === 'spectator' && removedToken
+            ? { ...session, removedToken }
+            : session,
       )
       // A host reopening their own invitation is returning, not an acquired
       // guest. Keep both the join count and guest-to-host attribution honest.

@@ -3,13 +3,14 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { JoinRoomForm } from '@/components/join-room-form'
-import { pokerApi, saveSession } from '@/lib/poker-api'
+import { ApiError, pokerApi, saveSession } from '@/lib/poker-api'
 
 const mocks = vi.hoisted(() => ({
   push: vi.fn(),
   joinRoom: vi.fn(),
   watchRoom: vi.fn(),
   recoverHost: vi.fn(),
+  getState: vi.fn(),
   saveSession: vi.fn(),
 }))
 
@@ -38,6 +39,7 @@ vi.mock('@/lib/poker-api', async (importOriginal) => {
       joinRoom: mocks.joinRoom,
       watchRoom: mocks.watchRoom,
       recoverHost: mocks.recoverHost,
+      getState: mocks.getState,
     },
     saveSession: mocks.saveSession,
   }
@@ -143,7 +145,37 @@ describe('a device that already has a seat here', () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
+  const watching = {
+    roomId: 'ABC123', playerId: 'w', token: 'w', isHost: false, spectator: true,
+  }
+  async function justWatch() {
+    mocks.watchRoom.mockResolvedValue(watching)
+    render(<JoinRoomForm roomId="ABC123" />)
+    await userEvent.type(screen.getByLabelText('Room password'), 'secret')
+    await userEvent.click(screen.getByRole('button', { name: 'Just watch' }))
+  }
+
+  it('lets somebody the host removed stay and watch, still known at the door', async () => {
+    mocks.getState.mockRejectedValue(new ApiError('The host removed you.', 410))
+    await justWatch()
+    expect(saveSession).toHaveBeenCalledWith({ ...watching, removedToken: 'seat-token' })
+    expect(mocks.push).toHaveBeenCalledWith('/room/ABC123')
+  })
+
+  it('watches when the seat it held no longer exists', async () => {
+    mocks.getState.mockRejectedValue(new ApiError('Unknown player.', 403))
+    await justWatch()
+    expect(saveSession).toHaveBeenCalledWith(watching)
+  })
+
+  it('keeps the seat when the table cannot be reached to ask', async () => {
+    mocks.getState.mockRejectedValue(new Error('offline'))
+    await justWatch()
+    expect(saveSession).not.toHaveBeenCalled()
+  })
+
   it('is not talked out of it by "Just watch"', async () => {
+    mocks.getState.mockResolvedValue({})
     mocks.watchRoom.mockResolvedValue({
       roomId: 'ABC123', playerId: 'w', token: 'w', isHost: false, spectator: true,
     })

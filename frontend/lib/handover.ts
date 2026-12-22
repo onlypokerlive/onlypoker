@@ -14,6 +14,7 @@ export function handoverState({
   nightOver,
   waitingForRebuy = false,
   revealing = false,
+  telling = false,
   isHost,
   paused,
   autoDealIn,
@@ -23,6 +24,8 @@ export function handoverState({
   waitingForRebuy?: boolean
   /** The board is still being dealt out over an all-in. */
   revealing?: boolean
+  /** The hands are still turning over, or the winning five not yet picked out. */
+  telling?: boolean
   isHost: boolean
   paused: boolean
   autoDealIn: number | null
@@ -30,6 +33,7 @@ export function handoverState({
   // Before anything else, because everything else is the answer: heads-up,
   // "finishing the night" over an empty board says who is about to lose.
   if (revealing) return { kind: 'finishing', label: 'Running it out…' }
+  if (telling) return { kind: 'finishing', label: 'Showing the hands…' }
   if (nightOver) return { kind: 'finishing', label: 'Finishing the night…' }
   if (waitingForRebuy) {
     return { kind: 'finishing', label: 'Waiting for somebody to buy back in…' }

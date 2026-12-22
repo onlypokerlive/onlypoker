@@ -34,6 +34,7 @@ import { ownZoneHeight, zoneScale } from "@/lib/table-layout"
 import { useViewportHeight } from "@/lib/use-viewport-height"
 import { playCue } from "@/lib/sound"
 import { useRunout } from "@/lib/use-runout"
+import { useShowdown } from "@/lib/use-showdown"
 import { cardsSide, useHandedness } from "@/lib/handedness"
 import { useOverSilence } from "@/lib/over-silence"
 import { handoverState } from "@/lib/handover"
@@ -189,6 +190,11 @@ export function RoomClient({ roomId }: { roomId: string }) {
     revealing,
     boardCompleteMs,
   } = useRunout(view)
+  // And whether the hand has finished being told, by the same clock the felt
+  // tells it with. What is offered between hands is itself an answer — a buy-in
+  // for whoever busted, no way to step away — so it waits for the same moment.
+  const told = useShowdown(view, view?.players ?? [], boardCompleteMs).done
+  const telling = revealing || !told
 
   // Host authority can move without an account. Keep this device's persisted
   // session aligned with the server while never restoring an invalidated
@@ -393,6 +399,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
     nightOver: view.room.nightOver ?? view.lastHand,
     waitingForRebuy: view.room.waitingForRebuy,
     revealing,
+    telling,
     isHost: view.isHost,
     paused: view.paused,
     autoDealIn,
@@ -709,7 +716,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
                     winner's plate names what they had, the five cards light up,
                     the pot goes to them in an arc. It lives behind a button
                     now — see `HandSummarySheet`. */}
-                {!revealing && (
+                {!telling && (
                   // The part of the zone that gives. How many of these are on
                   // offer changes hand to hand — a bluff worth showing, a stack
                   // worth topping up, a river worth peeking at — so this is the
@@ -779,7 +786,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
                 <div className="flex items-center justify-center gap-3 text-muted-foreground">
                   {/* Not until the board is out: it is only offered to somebody
                       with chips, so its going missing was the result. */}
-                  {!revealing && !spectating && !you?.sittingOut && !you?.out && (
+                  {!telling && !spectating && !you?.sittingOut && !you?.out && (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -799,7 +806,7 @@ export function RoomClient({ roomId }: { roomId: string }) {
                       Step away
                     </Button>
                   )}
-                  {!revealing && <HandSummarySheet view={view} />}
+                  {!telling && <HandSummarySheet view={view} />}
                 </div>
               </>
             ) : (

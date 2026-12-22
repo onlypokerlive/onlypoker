@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { runoutBeats, runoutDurationMs, runoutPauseSeconds, type RunoutBeat } from '@/lib/runout'
 import { revealDurationMs } from '@/lib/showdown'
@@ -86,7 +86,9 @@ export function useRunout(view: GameView | null): Runout {
 
   useEffect(() => clearTimers, [])
 
-  useEffect(() => {
+  // Before the browser paints, not after: held back a frame late, the whole
+  // board was on the felt for the one frame it must never be.
+  useLayoutEffect(() => {
     if (!view) return
     const length = view.board.length
 

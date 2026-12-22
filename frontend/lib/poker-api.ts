@@ -357,6 +357,12 @@ export interface Session {
   isHost: boolean
   /** Watching rather than playing: no seat, no chips, no cards. */
   spectator?: boolean
+  /**
+   * The credential of a seat the host removed, kept by somebody who stayed to
+   * watch. Never used to see the table — only to tell the front door who this
+   * is, so that watching is not a way of coming back as a stranger.
+   */
+  removedToken?: string
   /** One-time accountless backup for moving host authority to another device. */
   recoveryCode?: string
 }

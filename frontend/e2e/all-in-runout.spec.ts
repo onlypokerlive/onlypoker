@@ -106,6 +106,18 @@ async function frame(page: Page) {
       board: Number(
         document.querySelector('[data-testid="board"]')?.getAttribute('data-cards') ?? 0,
       ),
+      // How the first card on it is printed: the rank against the card's width,
+      // and the foot pip's line against its own size.
+      print: (() => {
+        const card = document.querySelector<HTMLElement>('[data-testid="board"] .card-face')
+        const rank = card?.querySelector('b')
+        const pip = card?.querySelector<HTMLElement>('.card-pip')
+        if (!card || !rank || !pip) return null
+        return {
+          rank: parseFloat(getComputedStyle(rank).fontSize) / card.offsetWidth,
+          pipLine: pip.offsetHeight / parseFloat(getComputedStyle(pip).fontSize),
+        }
+      })(),
       // Hands, not cards. Counted by the seat they are in, because a single
       // Hold'em hand is already two faces — so "two cards are up" and "both
       // players have shown" are the same number and different claims.
@@ -192,13 +204,12 @@ test('an all-in shows the hands before it deals the board', async ({ page }) => 
   // Printed to the size of the card and not to a size of its own. The table
   // sets one with the other, and for a while the glyphs ignored it: 8px ranks
   // on a 30px card, on the one row everybody at the table is reading.
-  const print = await page.evaluate(() => {
-    const card = document.querySelector('[data-testid="board"] .card-face')
-    const rank = card?.querySelector('b')
-    if (!card || !rank) return null
-    return parseFloat(getComputedStyle(rank).fontSize) / (card as HTMLElement).offsetWidth
-  })
-  if (print != null) expect(print).toBeGreaterThan(0.38)
+  const print = shots.find((f) => f.print)?.print
+  expect(print, 'no card on the board was ever measured').toBeTruthy()
+  expect(print!.rank).toBeGreaterThan(0.38)
+  // And the pip stands on the foot of the card, which it only does while its
+  // line is exactly as tall as it is.
+  expect(print!.pipLine).toBeCloseTo(1, 1)
 
   // Street by street, and unhurried. Each one on screen on its own, and long
   // enough to be a card rather than a flicker.

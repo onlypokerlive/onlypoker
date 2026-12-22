@@ -29,6 +29,14 @@ describe('handover state', () => {
     ).toBe('Waiting for somebody to buy back in…')
   })
 
+  it('gives nothing away while the hands are still turning over', () => {
+    for (const nightOver of [true, false]) {
+      expect(
+        handoverState({ nightOver, telling: true, isHost: true, paused: false, autoDealIn: 9 }),
+      ).toEqual({ kind: 'finishing', label: 'Showing the hands…' })
+    }
+  })
+
   it('gives nothing away while the board of an all-in is still being dealt', () => {
     // Heads-up, "finishing the night" over an empty board names the loser.
     const during = (nightOver: boolean, isHost: boolean) =>

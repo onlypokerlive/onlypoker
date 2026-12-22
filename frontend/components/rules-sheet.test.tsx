@@ -30,9 +30,14 @@ describe('editing the rules while the table keeps polling', () => {
     vi.spyOn(pokerApi, 'setRules').mockRejectedValue(
       new ApiError('Somebody else changed the rules.', 409),
     )
-    vi.spyOn(pokerApi, 'getState').mockRejectedValue(new Error('offline'))
-    const { rerender } = render(sheet())
-    rerender(sheet(lobby({ roomName: 'Renamed table', room: { rulesVersion: 4 } })))
+    // The poll has not landed yet, so what this phone holds is still the old
+    // table: only asking again can find out what the rules are now.
+    const newer = lobby()
+    vi.spyOn(pokerApi, 'getState').mockResolvedValue({
+      ...newer,
+      room: { ...newer.room, name: 'Renamed table', rulesVersion: 4 },
+    } as never)
+    render(sheet())
     await userEvent.click(screen.getByRole('button', { name: /save/i }))
     await waitFor(() => expect(screen.getByDisplayValue('Renamed table')).toBeInTheDocument())
   })

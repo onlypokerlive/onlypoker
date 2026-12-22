@@ -118,8 +118,10 @@ export function PlayingCard({
           : 'var(--cink)'
 
   return (
+    // `leading-none` after the box: a type size brings a line height of its
+    // own, so named first it was dropped and the foot pip floated off the foot.
     <div
-      className={cn('card-face relative shrink-0 overflow-hidden font-bold leading-none', s.box, className)}
+      className={cn('card-face relative shrink-0 overflow-hidden font-bold', s.box, 'leading-none', className)}
       style={{ color: ink, ...style }}
       data-lit={lit}
       aria-label={`${label} of ${SUIT_NAME[suit] ?? 'cards'}`}
