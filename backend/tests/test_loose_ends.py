@@ -92,7 +92,8 @@ def test_buying_back_in_is_not_the_last_hand(client, clock):
     room_id, ids = table(client, 2, **REBUYS)
     start(client, room_id, ids[0])
     over = shove_until_somebody_is_out(client, clock, room_id, ids)
-    assert over["room"]["nightOver"] is True
+    assert over["room"]["nightOver"] is False, "somebody can still come back"
+    assert over["room"]["waitingForRebuy"] is True
     out = next(p["id"] for p in over["players"] if p["chips"] == 0)
 
     assert buy(client, room_id, out).status_code == 200
@@ -205,6 +206,72 @@ def test_leaving_does_not_cut_the_final_hand_short(client, clock):
     done = state(client, room_id, winner)
     assert done["room"]["phase"] == "finished"
     assert len(done["standings"]) == 2
+
+
+def last_hand_with_somebody_out(client, clock, **rules):
+    """Three players, one of them bust, and the hand the host called has been
+    played with two stacks still standing."""
+    room_id, ids = table(client, 3, actionSeconds=0, **rules)
+    room = load(client, room_id)
+    room["players"][ids[0]]["chips"] = 2000
+    room["players"][ids[2]]["chips"] = 0
+    save(client, room)
+    start(client, room_id, ids[0])
+    control(client, room_id, ids[0], "last-hand")
+    fold_until_hand_over(client, room_id, ids[:2])
+    assert state(client, room_id, ids[0])["room"]["nightOver"] is True
+    return room_id, ids
+
+
+@pytest.mark.parametrize("rules", [dict(rebuyLevels=2, levelMinutes=30), dict(levelMinutes=0)])
+def test_leaving_after_the_last_hand_neither_hangs_nor_cuts_it(client, clock, rules):
+    """Its appointment is the deal's and not the podium's, and only the podium's
+    was looked at: with rebuys the night never closed, without them it closed
+    over the hand."""
+    room_id, ids = last_hand_with_somebody_out(client, clock, **rules)
+    assert leave(client, room_id, ids[1]).status_code == 200
+    assert state(client, room_id, ids[0])["room"]["phase"] == "handover"
+    clock.advance(main.HANDOVER_MAX_SECONDS + 1)
+    assert state(client, room_id, ids[0])["room"]["phase"] == "finished"
+
+
+def test_buying_back_into_an_empty_table_ends_the_night(client, clock):
+    """The winner went home while the table waited for the other one, who then
+    bought back in: one stack, nobody left to come, and a table still waiting
+    for them — for good, with blinds that never move."""
+    room_id, ids = table(client, 2, **{**REBUYS, "levelMinutes": 0})
+    start(client, room_id, ids[0])
+    over = shove_until_somebody_is_out(client, clock, room_id, ids)
+    winner = next(p["id"] for p in over["players"] if p["chips"] > 0)
+    out = next(p["id"] for p in over["players"] if p["chips"] == 0)
+    clock.advance(main.HANDOVER_MAX_SECONDS + 1)
+    state(client, room_id, winner)
+    assert leave(client, room_id, winner).status_code == 200
+    assert buy(client, room_id, out).status_code == 200
+    assert state(client, room_id, out)["room"]["phase"] == "finished"
+
+
+def test_showing_a_card_does_not_restart_the_ending(client, clock):
+    """Waiting for a rebuy with blinds that never move, a card turned over put
+    "finishing the night" back up for another twenty seconds."""
+    room_id, ids = table(client, 2, **{**REBUYS, "levelMinutes": 0})
+    start(client, room_id, ids[0])
+    over = shove_until_somebody_is_out(client, clock, room_id, ids)
+    winner = next(p["id"] for p in over["players"] if p["chips"] > 0)
+    clock.advance(main.HANDOVER_MAX_SECONDS + 1)
+    assert state(client, room_id, winner)["room"]["waitingForRebuy"] is True
+    assert show(client, room_id, winner, [0]).status_code == 200
+    assert load(client, room_id)["finishAt"] is None
+    assert state(client, room_id, winner)["room"]["waitingForRebuy"] is True
+
+
+def test_a_flag_left_by_an_older_server_is_not_a_last_hand(client, clock):
+    room_id, ids = table(client, 2, actionSeconds=0)
+    start(client, room_id, ids[0])
+    room = load(client, room_id)
+    room["lastHand"], room["lastHandNumber"] = True, None
+    save(client, room)
+    assert state(client, room_id, ids[0])["room"]["lastHand"] is False
 
 
 def test_a_seven_deuce_that_ends_the_night_is_seen_before_the_podium(client, clock):

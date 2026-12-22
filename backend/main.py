@@ -1819,7 +1819,13 @@ def _back_in_play(room: dict[str, Any]) -> None:
     A deal that is already on its way keeps its moment. Pushing it back for
     every add-on made one player's purchase everybody else's wait.
     """
-    if room["phase"] != "handover" or len(_eligible_player_ids(room)) < 2:
+    if room["phase"] != "handover":
+        return
+    if len(_eligible_player_ids(room)) < 2:
+        # Back, to a table everybody else has gone home from. If nobody is
+        # still entitled to join them there is nothing to wait for either.
+        if not _anyone_can_still_rebuy(room):
+            _close_after_the_hand(room)
         return
     room["finishAt"] = None
     room["closeAt"] = None
@@ -1833,10 +1839,34 @@ def _close_after_the_hand(room: dict[str, Any]) -> None:
     If the final hand is still on screen the appointment to close is already
     made, and whatever brought us here — the loser going home, a card turned
     over — is not a reason to take the hand away from everybody else.
+
+    After the hand the host called as the last, that appointment is written
+    down as a deal: with two stacks standing it is the deal's clock that closes
+    the night. Now there is nobody to deal to, so what the moment is for
+    changes and the moment does not.
     """
     if room.get("finishAt"):
         return
-    _finish_tournament(room)
+    if _no_more_hands(room) and room.get("autoDealAt"):
+        room["finishAt"], room["autoDealAt"] = room["autoDealAt"], None
+        return
+    _finish_tournament(room, by_chips=room.get("lastHandNumber") is not None)
+
+
+def _night_over(room: dict[str, Any]) -> bool:
+    """Whether this pause ends in the placings.
+
+    An appointment to close is not enough on its own: with somebody still
+    entitled to buy back in, what happens when it comes due is that the table
+    waits for them.
+    """
+    if room["phase"] != "handover":
+        return False
+    if _no_more_hands(room):
+        return True
+    return bool(room.get("finishAt")) and (
+        room.get("lastHandNumber") is not None or not _anyone_can_still_rebuy(room)
+    )
 
 
 def _arm_auto_deal(room: dict[str, Any]) -> None:
@@ -3276,17 +3306,17 @@ def _build_view(room: dict[str, Any], viewer_id: str | None) -> dict[str, Any]:
             "breakMinutes": int(room.get("breakMinutes") or 0),
             # No hand after this one. Shown to everybody, not just the host:
             # knowing it is the last hand changes how it is played.
-            "lastHand": bool(room.get("lastHand")),
+            # Off the hand that was promised and not off the flag, which an
+            # earlier version also raised by itself when a table ran out.
+            "lastHand": room.get("lastHandNumber") is not None,
             # There is nothing left to deal: this pause ends in the placings.
             # Not the same as the line above — called between hands, the last
             # hand is still to be played and the host still needs the button.
-            "nightOver": room["phase"] == "handover"
-            and bool(room.get("finishAt") or _no_more_hands(room)),
+            "nightOver": _night_over(room),
             # One player left, and somebody else still entitled to come back.
             # Neither "dealing" nor "finishing", which is what it used to say.
             "waitingForRebuy": room["phase"] == "handover"
-            and not room.get("finishAt")
-            and not _no_more_hands(room)
+            and not _night_over(room)
             and len(_eligible_player_ids(room)) < 2,
             # How far the blinds move when they move. Rooms made before there
             # was a choice climbed the standard one, which is still its name.
@@ -4338,13 +4368,10 @@ async def show_cards(
         shown[str(seat)] = sorted(set(shown.get(str(seat), [])) | set(body.indices))
         # Turning over a 7-2 on a pot won by folding is how that bonus gets
         # claimed, so the same settlement runs again — it is idempotent.
+        playing = len(_eligible_player_ids(room))
         _pay_seven_deuce(room)
         _record_busts(room)
-        if (
-            len(_eligible_player_ids(room)) < 2
-            and not room.get("finishAt")
-            and not room.get("closeAt")
-        ):
+        if playing >= 2 and len(_eligible_player_ids(room)) < 2:
             # The bonus just took somebody's last chips, which makes this the
             # hand that ends the night — so it gets the pause every other hand
             # that ends one gets, instead of a podium in the same response.
