@@ -47,10 +47,15 @@ export default function ProfilePage() {
   const [nickname, setNickname] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
 
+  // The person, not the object. The auth client hands over a new one every time
+  // the tab comes back to the front, and loading the profile again on each of
+  // those threw away whatever was half typed.
+  const userId = user?.id
   useEffect(() => {
     if (authLoading) return
-    if (!user) {
+    if (!userId) {
       setLoading(false)
       return
     }
@@ -58,19 +63,23 @@ export default function ProfilePage() {
     fetch('/srv/profile', { cache: 'no-store' })
       .then((r) => r.json())
       .then((data) => {
-        if (!active || !data.profile) return
+        if (!active) return
+        if (!data.profile) throw new Error('no profile')
         const p = data.profile as FullProfile
         setProfile(p)
         setFullName(p.fullName ?? '')
         setNickname(p.nickname ?? '')
+        setLoadFailed(false)
       })
+      .catch(() => active && setLoadFailed(true))
       .finally(() => active && setLoading(false))
     return () => {
       active = false
     }
-  }, [authLoading, user])
+  }, [authLoading, userId])
 
-  async function persist(patch: Record<string, unknown>, quiet = false) {
+  /** Whether it was saved, for callers with something of their own to say. */
+  async function persist(patch: Record<string, unknown>, quiet = false): Promise<boolean> {
     setSaving(true)
     try {
       const res = await fetch('/srv/profile', {
@@ -83,8 +92,10 @@ export default function ProfilePage() {
       setProfile(data.profile)
       await refreshProfile()
       if (!quiet) toast.success('Profile saved.')
+      return true
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not save.')
+      return false
     } finally {
       setSaving(false)
     }
@@ -92,7 +103,7 @@ export default function ProfilePage() {
 
   if (authLoading || loading) {
     return (
-      <main className="min-h-dvh">
+      <main id="main-content" tabIndex={-1} className="min-h-dvh outline-none">
         <SiteHeader />
         <div className="flex items-center justify-center py-24">
           <Spinner className="size-6" />
@@ -103,7 +114,7 @@ export default function ProfilePage() {
 
   if (!user) {
     return (
-      <main className="min-h-dvh">
+      <main id="main-content" tabIndex={-1} className="min-h-dvh outline-none">
         <SiteHeader />
         <div className="mx-auto max-w-md px-5 py-20">
           <Card className="border-primary/15 shadow-xl">
@@ -132,7 +143,7 @@ export default function ProfilePage() {
   const displayName = nickname || fullName || user?.email || 'Player'
 
   return (
-    <main className="min-h-dvh">
+    <main id="main-content" tabIndex={-1} className="min-h-dvh outline-none">
       <SiteHeader />
       <div className="mx-auto max-w-lg px-5 py-10">
         <Card className="border-primary/15 shadow-xl">
@@ -161,9 +172,9 @@ export default function ProfilePage() {
                 currentUrl={profile?.avatarUrl}
                 name={displayName}
                 onUploaded={(photo) =>
-                  persist({ avatarPath: photo.path }, true).then(() =>
-                    toast.success('Photo updated.'),
-                  )
+                  persist({ avatarPath: photo.path }, true).then((saved) => {
+                    if (saved) toast.success('Photo updated.')
+                  })
                 }
                 onCleared={() => persist({ avatarPath: null }, true)}
               />
@@ -192,7 +203,8 @@ export default function ProfilePage() {
                 <Input
                   id="nickname"
                   value={nickname}
-                  maxLength={40}
+                  // What a seat takes, since this is what fills one in.
+                  maxLength={20}
                   placeholder="The Closer"
                   onChange={(e) => setNickname(e.target.value)}
                 />
@@ -201,7 +213,13 @@ export default function ProfilePage() {
                 </p>
               </div>
 
-              <Button type="submit" disabled={saving} className="self-start">
+              {loadFailed && (
+                <p role="alert" className="text-sm text-destructive">
+                  Your profile did not load, so saving now would blank it. Reload the page and try
+                  again.
+                </p>
+              )}
+              <Button type="submit" disabled={saving || loadFailed} className="self-start">
                 {saving && <Spinner className="size-4" />}
                 Save changes
               </Button>

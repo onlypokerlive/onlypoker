@@ -12,7 +12,7 @@ import {
 
 export default function AuthErrorPage() {
   return (
-    <main className="flex min-h-dvh items-center justify-center px-5 py-10">
+    <main id="main-content" tabIndex={-1} className="flex min-h-dvh outline-none items-center justify-center px-5 py-10">
       <Card className="w-full max-w-md border-primary/15 shadow-xl">
         <CardHeader>
           <span className="flex size-10 items-center justify-center rounded-lg bg-destructive/15 text-destructive">

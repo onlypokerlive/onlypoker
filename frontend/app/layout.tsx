@@ -1,9 +1,9 @@
-import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import { Geist, Geist_Mono, Playfair_Display } from 'next/font/google'
 import './globals.css'
 
 import { AuthProvider } from '@/components/auth-provider'
+import { PrivateAnalytics } from '@/components/private-analytics'
 import { Toaster } from '@/components/ui/sonner'
 import { APP_NAME } from '@/lib/app-name'
 
@@ -72,7 +72,7 @@ export default function RootLayout({
               here so it covers every route rather than only the table. */}
           <Toaster />
         </AuthProvider>
-        {process.env.NODE_ENV === 'production' && <Analytics />}
+        {process.env.NODE_ENV === 'production' && <PrivateAnalytics />}
       </body>
     </html>
   )

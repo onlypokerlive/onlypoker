@@ -4,7 +4,10 @@ import { NextRequest, NextResponse } from 'next/server'
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl
   const code = searchParams.get('code')
-  const next = searchParams.get('next') ?? '/'
+  // A path on this site and nothing else. Glued onto the origin as it came,
+  // "@elsewhere.com" and ".elsewhere.com" are both somebody else's address.
+  const asked = searchParams.get('next') ?? '/'
+  const next = /^\/(?![/\\])/.test(asked) ? asked : '/'
 
   // Behind the v0 preview / production proxy, request.nextUrl.origin is the
   // internal localhost address. Rebuild the public origin from the forwarded

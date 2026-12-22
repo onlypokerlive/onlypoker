@@ -160,7 +160,7 @@ export default async function OpenGraphImage({
                 color: '#d7b65e',
               }}
             >
-              FELT & GOLD
+              {APP_NAME.toUpperCase()}
             </div>
             <div
               style={{

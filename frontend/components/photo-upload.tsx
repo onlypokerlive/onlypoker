@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { PlayerAvatar } from '@/components/player-avatar'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
+import { shrinkPhoto } from '@/lib/shrink-photo'
 import { cn } from '@/lib/utils'
 
 export type UploadedPhoto = {
@@ -54,15 +55,19 @@ export function PhotoUpload({
     setUploading(true)
     try {
       const form = new FormData()
-      form.append('file', file)
+      form.append('file', await shrinkPhoto(file))
       form.append('scope', scope)
       const res = await fetch('/srv/photo/upload', {
         method: 'POST',
         body: form,
       })
-      const data = await res.json()
-      if (!res.ok) {
-        throw new Error(data?.error ?? 'Upload failed.')
+      // Refused before it reached us, the answer is a page and not JSON.
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data) {
+        throw new Error(
+          data?.error ??
+            (res.status === 413 ? 'That photo is too large. Try a smaller one.' : 'Upload failed.'),
+        )
       }
       onUploaded({ bucket: data.bucket, path: data.path, url: data.url })
       toast.success('Photo added.')
@@ -113,7 +118,7 @@ export function PhotoUpload({
           )}
         >
           {currentUrl ? (
-            <PlayerAvatar src={currentUrl} name={name} size="lg" />
+            <PlayerAvatar src={currentUrl} name={name} size="lg" className="size-11 text-sm" />
           ) : (
             <ImageUp className="size-4.5" aria-hidden />
           )}
