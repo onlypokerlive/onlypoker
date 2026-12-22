@@ -165,9 +165,19 @@ export const FORMATS: TableFormat[] = [
   },
 ]
 
-/** Which format these rules are, or null once the host has edited one. */
+/**
+ * Which format these rules are, or null once the host has edited one.
+ *
+ * The cloth and the deck are not rules of the game and picking a format leaves
+ * them alone, so they do not count here either: on a claret table no format
+ * could ever be the one that was chosen.
+ */
 export function matchFormat(rules: TableRules): string | null {
-  return FORMATS.find((f) => sameRules(f.rules, rules))?.id ?? null
+  return (
+    FORMATS.find((f) =>
+      sameRules({ ...f.rules, baize: rules.baize, deck: rules.deck }, rules),
+    )?.id ?? null
+  )
 }
 
 function sameRules(a: TableRules, b: TableRules): boolean {
@@ -372,7 +382,9 @@ export function rulesFromView(view: GameView): TableRules {
     lateEntryChips: room.lateEntryChips ?? 'start',
     allowLeaving: room.allowLeaving,
     rebuyLevels: room.rebuyLevels ?? 0,
-    rebuysPerPlayer: room.rebuysPerPlayer ?? 0,
+    // "As many as you like" goes out as the 10 the server tops out at, so it has
+    // to come back as itself or the lobby reads the host "×10 rebuys".
+    rebuysPerPlayer: (room.rebuysPerPlayer ?? 0) >= 10 ? 0 : (room.rebuysPerPlayer ?? 0),
     rebuyChips: room.rebuyChips ?? 'start',
     rebuyChipsFixed: room.rebuyChipsFixed ?? 0,
     addOn: room.addOn,

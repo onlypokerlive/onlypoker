@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { ArrowLeft, Trophy, Users } from 'lucide-react'
 
 import { PlayingCard } from '@/components/playing-card'
+import { LocalDate } from '@/components/local-date'
 import { SiteHeader } from '@/components/site-header'
 import { cn } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/server'
@@ -19,6 +20,8 @@ type HandResult = {
   playerId: string
   name: string
   delta: number
+  /** What was pushed to them. Missing on the oldest records. */
+  won?: number
   handName?: string
   handCards?: string[]
 }
@@ -49,19 +52,12 @@ type GameRow = {
   participants: { name: string; place: number }[] | null
 }
 
-function formatDate(iso: string | null): string {
-  if (!iso) return ''
-  try {
-    return new Date(iso).toLocaleString(undefined, {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-    })
-  } catch {
-    return ''
-  }
+/**
+ * Whether they took chips out of the middle — which is not the same as finishing
+ * ahead: a chop hands both players back exactly what they put in.
+ */
+function tookAPot(r: HandResult): boolean {
+  return r.won != null ? r.won > 0 : r.delta > 0
 }
 
 export default async function HistoryDetailPage({
@@ -77,7 +73,7 @@ export default async function HistoryDetailPage({
 
   if (!user) {
     return (
-      <main className="min-h-dvh">
+      <main id="main-content" tabIndex={-1} className="min-h-dvh outline-none">
         <SiteHeader />
         <div className="mx-auto max-w-md px-5 py-24 text-center text-muted-foreground">
           <p>Sign in to view this game.</p>
@@ -109,11 +105,11 @@ export default async function HistoryDetailPage({
         ? [lastHand.board]
         : []
   const results = lastHand?.results ?? []
-  const winners = results.filter((r) => r.delta > 0)
+  const winners = results.filter(tookAPot)
   const stakes = game.stakes
 
   return (
-    <main className="min-h-dvh">
+    <main id="main-content" tabIndex={-1} className="min-h-dvh outline-none">
       <SiteHeader />
       <div className="mx-auto flex max-w-2xl flex-col gap-6 px-5 py-8">
         <Link
@@ -148,7 +144,12 @@ export default async function HistoryDetailPage({
             <p className="text-sm text-muted-foreground">
               You finished {ordinal(game.position)}
               {game.total_players ? ` of ${game.total_players}` : ''}
-              {game.finished_at ? ` · ${formatDate(game.finished_at)}` : ''}
+              {game.finished_at ? (
+                <>
+                  {' · '}
+                  <LocalDate iso={game.finished_at} withTime />
+                </>
+              ) : null}
             </p>
             {stakes?.bigBlind ? (
               <p className="font-mono text-xs text-muted-foreground">
@@ -184,7 +185,7 @@ export default async function HistoryDetailPage({
             {results.length > 0 && (
               <ul className="mt-2 flex flex-col gap-1.5">
                 {results.map((r) => {
-                  const won = r.delta > 0
+                  const won = tookAPot(r)
                   return (
                     <li
                       key={r.playerId}
@@ -208,7 +209,7 @@ export default async function HistoryDetailPage({
                       <span className="flex items-center gap-2">
                         {r.handCards && r.handCards.length > 0 && (
                           <span className="flex gap-1">
-                            {r.handCards.slice(0, 2).map((c, i) => (
+                            {r.handCards.map((c, i) => (
                               <PlayingCard key={i} card={c} size="xs" />
                             ))}
                           </span>

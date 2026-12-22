@@ -35,15 +35,15 @@ const ENTRIES: { title: string; body: string }[] = [
   },
   {
     title: "Bet sizes",
-    body: "The row above the buttons is the sizes you actually use. Preflop they are multiples of the big blind; after the flop they are fractions of the pot. Use + and − to nudge by one big blind.",
+    body: "The row above the buttons is the sizes you actually use. Preflop they are multiples of the big blind; after the flop they are fractions of the pot. Use + and − to nudge by half a big blind.",
   },
   {
     title: "The clock",
-    body: "When it runs out, your 60-second personal time bank starts automatically. After the bank is spent, the table checks for you if checking is free and folds otherwise. Miss three in a row and you are sat out until you come back.",
+    body: "If the host put one on the table, running it out starts your personal time bank by itself, when the table has those too. Once that is spent the table checks for you if checking is free and folds otherwise. Miss three in a row and you are sat out until you come back.",
   },
   {
     title: "The pot",
-    body: "The center total is the chips already swept into the pot. Current-street bets stay beside each player until that betting round ends, so both amounts are still in play.",
+    body: "The center total is everything in play, including the bets still in front of the players. The chips themselves move to the middle when the betting round ends. With somebody all in, each pot is counted apart.",
   },
   {
     title: "Stepping away",

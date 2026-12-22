@@ -14,7 +14,9 @@ function view(board: string[], handNumber = 1, showOrder: string[] = []): GameVi
     handNumber,
     showOrder,
     autoDealSeconds: 8,
-    phase: 'hand',
+    // A finished board on a live hand is not a run-out — see the last block.
+    phase: board.length === 5 ? 'handover' : 'hand',
+    wentToShowdown: board.length === 5,
     players: [],
   } as unknown as GameView
 }
@@ -211,5 +213,28 @@ describe('a hand run twice', () => {
     const { result } = renderHook(() => useRunout(view(FULL)))
     expect(result.current.boards).toEqual([FULL])
     expect(result.current.board).toEqual(FULL)
+  })
+})
+
+describe('what is and is not a run-out', () => {
+  it('gives the river its moment when the money went in on the turn', () => {
+    const { result, rerender } = renderHook(({ v }) => useRunout(v), {
+      initialProps: { v: view(FULL.slice(0, 4)) },
+    })
+    rerender({ v: view(FULL) })
+    expect(result.current.board).toHaveLength(4)
+    expect(result.current.revealing).toBe(true)
+    act(() => void vi.advanceTimersByTime(30_000))
+    expect(result.current.board).toEqual(FULL)
+  })
+
+  it('never holds a board back from a hand still being played', () => {
+    // A phone that was locked for two streets.
+    const { result, rerender } = renderHook(({ v }) => useRunout(v), {
+      initialProps: { v: view([]) },
+    })
+    rerender({ v: view(FULL.slice(0, 4)) })
+    expect(result.current.board).toHaveLength(4)
+    expect(result.current.revealing).toBe(false)
   })
 })

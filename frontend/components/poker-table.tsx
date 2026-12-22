@@ -508,13 +508,21 @@ function handNameOf(view: GameView, playerId: string): string | null {
  * showdown would be inventing a player who is not there. `cardsCount` is what
  * separates the two: it is zero for anybody the hand was not dealt to.
  */
-function stillStanding(p: PlayerView, told: boolean): PlayerView {
-  if (!p.out || told || !p.cardsCount) return p
-  return { ...p, out: false }
+function stillStanding(p: PlayerView, told: boolean, view: GameView): PlayerView {
+  if (told || !p.cardsCount) return p
+  // And nobody has been paid yet either. The stacks on this response are the
+  // settled ones, so the winner's plate read "20,000" and the loser's "All in"
+  // over an empty board — the same answer as the greyed-out seat, in the one
+  // place on the felt everybody looks at. What was pushed to them is taken back
+  // off until the pot actually crosses the table.
+  const won = view.lastResults.find((r) => r.playerId === p.id)?.won ?? 0
+  const bonus = view.sevenDeuceWin?.playerId === p.id ? view.sevenDeuceWin.amount : 0
+  const chips = Math.max(0, p.chips - won - bonus)
+  return { ...p, out: false, chips, allIn: p.inHand && chips === 0 }
 }
 
 function handOf(p: PlayerView, revealed: boolean, showdown: boolean): SeatHand {
-  const hidden = p.isYou && !revealed && !(showdown && !p.folded)
+  const hidden = p.isYou && (!revealed || p.folded) && !(showdown && !p.folded)
   if (!hidden && p.cards) return 'up'
   return p.cardsCount > 0 ? 'down' : 'none'
 }
@@ -831,8 +839,12 @@ export function PokerTable({
   // table was announcing who won while the board that decided it was still
   // being dealt — reading the answer out over its own run-out. It was there
   // with one board and it is unmissable with two, which take twice as long.
+  //
+  // And so does a hand still turning over. On an ordinary showdown there is no
+  // run-out to be `revealing`, so the winner was named on the first frame and
+  // the hands that decided it turned over underneath the answer.
   const said =
-    view.phase === "hand" || revealing
+    view.phase === "hand" || revealing || !beats.done
       ? latestLine(view.actions, view.players)
       : view.message
 
@@ -871,7 +883,16 @@ export function PokerTable({
    * Computed where the moment happens — the geometry it needs is the geometry
    * of *that* frame — and released by the beat that ends the hand.
    */
-  const owed = useRef<Flight[] | null>(null)
+  const owed = useRef<{ hand: number; flights: Flight[] } | null>(null)
+  /**
+   * The hand somebody went out on, until it has been told.
+   *
+   * Derived by `diffViews` with everything else and said here for the reason
+   * the pot is: the server records the bust in the response that deals the last
+   * card, so the loudest sound of the night — and the longest buzz — arrived
+   * before the flop of the all-in that was about to cause it.
+   */
+  const fallen = useRef<number | null>(null)
 
   /**
    * How long the next board card waits before it lands.
@@ -982,6 +1003,8 @@ export function PokerTable({
     // the system for less movement — in which case the chips are simply where
     // they end up, which is what every one of these animations is a picture of.
     if (!previous || !geometry.centre || reduced) return
+
+    if (events.includes("elimination")) fallen.current = view.handNumber
 
     // Where the money goes: the mound under the board, not the middle of the
     // block — which is the board itself. Chips were being raked onto the
@@ -1173,7 +1196,10 @@ export function PokerTable({
         if (beats.done) {
           payOut(payoutFromPot(middle, paid, gen, raked))
         } else {
-          owed.current = payoutFromPot(middle, paid, gen)
+          owed.current = {
+            hand: view.handNumber,
+            flights: payoutFromPot(middle, paid, gen),
+          }
         }
       }
       // The hand is over and the felt is cleared by the next deal; anything
@@ -1192,12 +1218,24 @@ export function PokerTable({
   // here would be wrong for one of them.
   useLayoutEffect(() => {
     if (!beats.done || !owed.current) return
-    const payout = owed.current
+    const { hand, flights: payout } = owed.current
     owed.current = null
+    // Dealt over. The host can tap "Deal now" halfway through a showdown, and
+    // a live hand is by definition not one still being told — so this fired,
+    // and the last pot flew to the last winner across the new deal.
+    if (hand !== view.handNumber) return
     payOut(payout)
     // `payOut` is stable; it is listed so the rule stays on rather than being
     // silenced, which is how a real missing dependency gets in later.
-  }, [beats.done, payOut])
+  }, [beats.done, payOut, view.handNumber])
+
+  // Somebody going out, said when the table can see it.
+  useEffect(() => {
+    if (!beats.done || fallen.current === null) return
+    const hand = fallen.current
+    fallen.current = null
+    if (audible && hand === view.handNumber) announce("elimination")
+  }, [beats.done, view, audible])
 
   // Declared *after* the effect above, and that order is the whole of it.
   //
@@ -1387,7 +1425,7 @@ export function PokerTable({
                       className="text-muted-foreground/70"
                       style={{ fontSize: 12 * u }}
                     >
-                      {view.phase === "hand" ? "Community cards" : "Waiting for next hand"}
+                      {view.phase === "hand" || revealing ? "Community cards" : "Waiting for next hand"}
                     </span>
                   ) : null}
                   {/* A second board with nothing on it yet says nothing at
@@ -1507,7 +1545,9 @@ export function PokerTable({
       ))}
 
       {/* Seats */}
-      {ordered.map((p, i) => (
+      {ordered.map((p, i) => {
+        const seated = stillStanding(p, beats.done, view)
+        return (
         <Anchor
           key={p.id}
           piece="seat"
@@ -1519,7 +1559,7 @@ export function PokerTable({
           }}
         >
           <PlayerSeat
-            player={stillStanding(p, beats.done)}
+            player={seated}
             showdown={shownDown[i]}
             holdHand={showdown && !shownDown[i]}
             // The same two questions the board asks, asked of the same place.
@@ -1537,12 +1577,13 @@ export function PokerTable({
             compact={crowded(total)}
             secondsLeft={p.isActor ? secondsLeft : null}
             actionSeconds={view.actionSeconds}
-            chips={stackHeight(p.chips, view.startingChips, table)}
-            chipsShown={p.chips}
+            chips={stackHeight(seated.chips, view.startingChips, table)}
+            chipsShown={seated.chips}
             u={u}
           />
         </Anchor>
-      ))}
+        )
+      })}
     </div>
     </div>
   )

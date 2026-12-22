@@ -26,8 +26,10 @@ function avatarHue(name: string): number {
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
   if (!parts.length) return "?"
-  if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase()
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+  // By character and not by code unit: half an emoji is a broken glyph.
+  const first = (word: string) => [...word][0]
+  if (parts.length === 1) return first(parts[0]).toUpperCase()
+  return (first(parts[0]) + first(parts[parts.length - 1])).toUpperCase()
 }
 
 /**
@@ -162,7 +164,11 @@ export function PlayerSeat({
   // …and a hand the showdown never turned over stays yours: beaten, speaking
   // after the winner, thrown away face down. Your own screen must show what
   // the table sees, or you spend the pause thinking everybody read your bluff.
-  const hideOwnHand = player.isYou && !revealed && !(showdown && player.showedDown)
+  // …and a hand you folded is gone. The server goes on sending you your own
+  // cards, so a clock that folded you mid-peek left them face up on the felt,
+  // for the person beside you, until the hand was over.
+  const hideOwnHand =
+    player.isYou && (!revealed || isFolded) && !(showdown && player.showedDown)
   // …and at a showdown every hand waits its turn. The server sends them all in
   // the same response, which is why they used to arrive in the same frame:
   // nine hands appearing at once is the *answer* to the hand rather than the

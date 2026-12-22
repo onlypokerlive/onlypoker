@@ -1,6 +1,6 @@
 'use client'
 
-import { useId } from 'react'
+import { useId, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -76,12 +76,63 @@ export function Segmented<T extends string | number>({
 }
 
 /**
+ * A number being typed, which is not always a number yet.
+ *
+ * Clearing the box to type 50 passes through nothing and through 5, and written
+ * straight to the rules both of those were answers: nothing became 0 — which on
+ * most of these means "off" — and 5 was one of the offered choices, so the box
+ * closed under the thumb. What is on screen is what was typed; what is
+ * committed is only ever a number the rule can hold.
+ */
+export function NumberDraft({
+  id,
+  value,
+  onChange,
+  min = 0,
+  max = 1_000_000,
+  label,
+  autoFocus,
+  className,
+}: {
+  id?: string
+  value: number
+  onChange: (next: number) => void
+  min?: number
+  max?: number
+  label?: string
+  autoFocus?: boolean
+  className?: string
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  return (
+    <Input
+      id={id}
+      inputMode="numeric"
+      autoFocus={autoFocus}
+      className={className}
+      value={draft ?? String(value)}
+      aria-label={label}
+      onChange={(event) => {
+        const digits = event.target.value.replace(/[^0-9]/g, '')
+        const typed = Number(digits)
+        setDraft(typed > max ? String(max) : digits)
+        if (digits && typed >= min) onChange(Math.min(max, typed))
+      }}
+      // Left half typed, the box goes back to the rule that is in force.
+      onBlur={() => setDraft(null)}
+    />
+  )
+}
+
+/**
  * A number with a way out.
  *
- * "Other" is selected by the value not being one of the choices, not by a flag
- * somebody has to remember to keep in step — so a table that arrives holding
- * 150 blinds opens on "Other" with 150 in the box, without anybody storing
- * that it was custom.
+ * "Other" is open because the value is not one of the choices — a table that
+ * arrives holding 150 blinds opens on it with 150 in the box, without anybody
+ * storing that it was custom — *or* because somebody asked for it. The second
+ * half is a mode and has to be: read off the value alone, typing 20 on the way
+ * to 200 closed the box, and tapping "Other" on a rule already at its ceiling
+ * did nothing at all.
  */
 export function NumberChoice({
   label,
@@ -107,7 +158,8 @@ export function NumberChoice({
   max?: number
 }) {
   const id = useId()
-  const isOther = !choices.some((choice) => choice.value === value)
+  const [free, setFree] = useState(false)
+  const isOther = free || !choices.some((choice) => choice.value === value)
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -119,7 +171,10 @@ export function NumberChoice({
             type="button"
             variant={!isOther && choice.value === value ? 'secondary' : 'outline'}
             aria-pressed={!isOther && choice.value === value}
-            onClick={() => onChange(choice.value)}
+            onClick={() => {
+              setFree(false)
+              onChange(choice.value)
+            }}
             className="h-auto whitespace-normal px-1 py-2 text-xs"
           >
             {choice.label}
@@ -130,11 +185,9 @@ export function NumberChoice({
           variant={isOther ? 'secondary' : 'outline'}
           aria-pressed={isOther}
           aria-controls={id}
-          onClick={() => {
-            // Step off the nearest choice rather than opening on an empty box:
-            // an input with nothing in it cannot say what it is going to do.
-            if (!isOther) onChange(Math.min(max, Math.max(min, value + 1)))
-          }}
+          // Opens on the rule in force, changing nothing: looking at the box is
+          // not a decision about what goes in it.
+          onClick={() => setFree(true)}
           className="h-auto whitespace-normal px-1 py-2 text-xs"
         >
           Other
@@ -142,17 +195,15 @@ export function NumberChoice({
       </div>
       {isOther ? (
         <div className="flex items-center gap-2">
-          <Input
+          <NumberDraft
             id={id}
-            inputMode="numeric"
             autoFocus
             className="w-24"
-            value={String(value)}
-            aria-label={`${label}, exact value`}
-            onChange={(event) => {
-              const digits = event.target.value.replace(/[^0-9]/g, '')
-              onChange(Math.min(max, Number(digits || 0)))
-            }}
+            value={value}
+            min={min}
+            max={max}
+            label={`${label}, exact value`}
+            onChange={onChange}
           />
           <span className="text-xs text-muted-foreground">
             {unit}

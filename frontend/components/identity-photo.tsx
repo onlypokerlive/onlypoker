@@ -62,7 +62,12 @@ export function IdentityPhoto({
     if (loading) return
     if (prefilled.current || name.trim()) return
     if (signedIn) {
-      const suggested = profile?.nickname || profile?.fullName || ''
+      // Cut to what a seat takes. The field's own limit only stops typing, so a
+      // full name off a Google account went in whole and the table refused it.
+      const suggested = [...(profile?.nickname || profile?.fullName || '')]
+        .slice(0, 20)
+        .join('')
+        .trim()
       if (suggested) {
         onNameChange(suggested)
         prefilled.current = true
@@ -92,6 +97,8 @@ export function IdentityPhoto({
             src={avatarUrl}
             name={profile?.nickname || profile?.fullName || name}
             size="lg"
+            // The same 44px the guest's disc takes, in the same line.
+            className="size-11 text-sm"
           />
         </Link>
       )

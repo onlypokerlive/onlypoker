@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { Layers } from "lucide-react"
+import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { useSecondsLeft } from "@/lib/use-countdown"
@@ -50,6 +51,8 @@ export function RunoutOffer({
         session?.token,
       )
       onDone()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "That answer did not reach the table.")
     } finally {
       setBusy(false)
     }

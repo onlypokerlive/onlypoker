@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ShowCards } from '@/components/show-cards'
 import { gameView, player, session } from '@/lib/test-fixtures'
 import { pokerApi, type GameView, type PlayerView } from '@/lib/poker-api'
+import { toast } from 'sonner'
 
 vi.mock('@/lib/poker-api', async () => {
   const real = await vi.importActual<typeof import('@/lib/poker-api')>('@/lib/poker-api')
@@ -114,5 +115,38 @@ describe('deciding on the fold, mid-hand', () => {
     draw(withHand({}, { folded: true, pendingShowIndices: [1] }))
     expect(screen.getByRole('button', { name: 'Showing 7d' })).toBeInTheDocument()
     expect(screen.getByText('One card, when the hand ends')).toBeInTheDocument()
+  })
+})
+
+describe('the pick belongs to one hand', () => {
+  const at = (view: GameView) => (
+    <ShowCards view={view} roomId="ABC123" onShown={vi.fn()} session={session} />
+  )
+
+  it('does not carry the last hand over to the next one', async () => {
+    const { rerender } = render(at(withHand({ phase: 'handover', handNumber: 1 })))
+    await userEvent.click(screen.getByRole('button', { name: 'Show As' }))
+    rerender(at(withHand({ phase: 'handover', handNumber: 2 }, { cards: ['2c', '3c'] })))
+    expect(screen.getByRole('button', { name: 'Show 2c' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Show' })).toBeDisabled()
+  })
+
+  it('offers only what is still face down', async () => {
+    const { rerender } = render(at(withHand({ phase: 'handover' })))
+    await userEvent.click(screen.getByRole('button', { name: 'Show As' }))
+    rerender(at(withHand({ phase: 'handover' }, { shownIndices: [0] })))
+    expect(screen.getByRole('button', { name: 'Show' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Show 7d' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Show it' }))
+    expect(showCards).toHaveBeenLastCalledWith('ABC123', 'me', [1], 1, 'secret')
+  })
+
+  it('says so when the table refused, and stops drawing it as shown', async () => {
+    const said = vi.spyOn(toast, 'error').mockReturnValue('')
+    showCards.mockRejectedValueOnce(new Error('The next hand has been dealt.'))
+    render(at(withHand({}, { folded: true })))
+    await userEvent.click(screen.getByRole('button', { name: 'Show As' }))
+    expect(said).toHaveBeenCalledWith('The next hand has been dealt.')
+    expect(screen.getByRole('button', { name: 'Show As' })).toBeInTheDocument()
   })
 })

@@ -24,23 +24,27 @@ export function HistoryRecorder({
   view: GameView
   session: Session | null
 }) {
-  const { user, loading } = useAuth()
+  const { user, loading, signInWithGoogle } = useAuth()
   const [status, setStatus] = useState<Status>('idle')
-  // Track the roomId we last attempted to save so that a play-again (which
-  // produces a new roomId) correctly saves the second game too.
-  const attemptedRoomId = useRef<string | null>(null)
+  // Which tournament this is, and not merely which room: "play again" keeps the
+  // room and starts another one in it, so the second of the night was dropped as
+  // a repeat of the first while the screen said it had been saved. The first
+  // keeps the bare id, which is what every game already recorded is filed under.
+  const gameId =
+    view.tournamentNumber > 1 ? `${view.roomId}:${view.tournamentNumber}` : view.roomId
+  const attempted = useRef<string | null>(null)
+  const [tries, setTries] = useState(0)
 
-  // Reset UI state when the room changes (play-again gives a new roomId).
-  const prevRoomId = useRef<string | null>(null)
-  if (prevRoomId.current !== view.roomId) {
-    prevRoomId.current = view.roomId
+  const previousGame = useRef<string | null>(null)
+  if (previousGame.current !== gameId) {
+    previousGame.current = gameId
     if (status !== 'idle') setStatus('idle')
   }
 
   useEffect(() => {
     if (loading) return
     if (view.phase !== 'finished') return
-    if (attemptedRoomId.current === view.roomId) return
+    if (attempted.current === gameId) return
 
     if (!user) {
       setStatus('signed-out')
@@ -48,16 +52,16 @@ export function HistoryRecorder({
     }
     // Spectators have no seat, so there's no result of theirs to save.
     if (!session || session.spectator) {
-      attemptedRoomId.current = view.roomId
+      attempted.current = gameId
       return
     }
 
-    attemptedRoomId.current = view.roomId
+    attempted.current = gameId
     setStatus('saving')
 
     const mine = view.standings.find((s) => s.playerId === session.playerId)
     const payload = {
-      roomId: view.roomId,
+      roomId: gameId,
       roomName: view.roomName,
       position: mine?.place ?? null,
       totalPlayers: view.standings.length,
@@ -98,7 +102,7 @@ export function HistoryRecorder({
     }
 
     void save()
-  }, [loading, user, session, view])
+  }, [loading, user, session, view, gameId, tries])
 
   if (status === 'idle' || status === 'saving') {
     return null
@@ -108,9 +112,16 @@ export function HistoryRecorder({
     return (
       <p className="flex flex-wrap items-center justify-center gap-1 text-center text-sm text-muted-foreground">
         <LogIn className="size-4" />
-        <Link href="/profile" className="underline hover:text-foreground">
+        <button
+          type="button"
+          className="underline hover:text-foreground"
+          // Back to this table afterwards. The game is only saved with its
+          // final screen in front of it, and signing in from the profile page
+          // left the player on the home page with nothing recorded.
+          onClick={() => void signInWithGoogle(`/room/${view.roomId}`)}
+        >
           Sign in
-        </Link>{' '}
+        </button>{' '}
         to save this game to your history.
       </p>
     )
@@ -119,7 +130,17 @@ export function HistoryRecorder({
   if (status === 'error') {
     return (
       <p className="text-center text-sm text-muted-foreground">
-        Couldn&apos;t save this game to your history.
+        Couldn&apos;t save this game to your history.{' '}
+        <button
+          type="button"
+          className="underline hover:text-foreground"
+          onClick={() => {
+            attempted.current = null
+            setTries((n) => n + 1)
+          }}
+        >
+          Try again
+        </button>
       </p>
     )
   }

@@ -1,0 +1,15 @@
+# pnpm 11 and later read settings from here and ignore the "pnpm" field in
+# package.json; older versions (Vercel may use one) still read that field. The
+# override is in both places on purpose, and both have to say the same thing —
+# the lockfile records it, and a mismatch stops every pnpm command.
+packages:
+  - "."
+
+allowBuilds:
+  esbuild: true
+  msw: false
+  sharp: true
+  unrs-resolver: true
+
+overrides:
+  hono: 4.12.25

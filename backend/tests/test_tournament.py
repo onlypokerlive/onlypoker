@@ -981,6 +981,13 @@ def test_walking_away_heads_up_costs_the_blinds_and_not_the_table(client, clock)
     assert books_balance(client, room_id)
 
 
+# These three play whole hands with whatever cards come, and what they check
+# needs the night to last long enough to check it. Dealt at random they failed
+# between a quarter and a half of the time; in the full run an earlier test's
+# seed was hiding it.
+SITTING_OUT_DEAL = 1
+
+
 def test_sitting_out_heads_up_is_allowed_and_still_ends(client, clock):
     """It used to be refused, because it stranded the table. It no longer does.
 
@@ -989,6 +996,7 @@ def test_sitting_out_heads_up_is_allowed_and_still_ends(client, clock):
     are dealt in and blinded, so stepping away is always allowed — and it costs
     the same thing it costs anywhere else.
     """
+    random.seed(SITTING_OUT_DEAL)
     room_id, ids = table(
         client, 2, smallBlind=50, bigBlind=100, startingChips=400,
         actionSeconds=0, levelMinutes=0,
@@ -1076,6 +1084,7 @@ def test_sitting_out_does_not_dodge_the_blinds(client, clock):
     stack the people who kept playing have been paying for. The bigger the
     blinds, the better it gets.
     """
+    random.seed(SITTING_OUT_DEAL)
     room_id, ids = table(
         client, 3, smallBlind=50, bigBlind=100, startingChips=3000,
         actionSeconds=0, levelMinutes=0,
@@ -1114,6 +1123,7 @@ def test_an_absent_player_is_blinded_all_the_way_out(client, clock):
     A player who bleeds to zero and then sits there for ever is a table that
     cannot finish.
     """
+    random.seed(SITTING_OUT_DEAL)
     room_id, ids = table(
         client, 3, smallBlind=50, bigBlind=100, startingChips=400,
         actionSeconds=0, levelMinutes=0,

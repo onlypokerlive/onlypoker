@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { Coins, LogOut } from "lucide-react"
+import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { pokerApi, type GameView, type Session } from "@/lib/poker-api"
@@ -38,7 +39,10 @@ export function BuyChips({
   if (!you || view.phase === "finished") return null
 
   const busted = you.chips <= 0
-  const canRebuy = view.rebuyOpen && busted
+  // The window being open is the table's half of it; the other half is yours. A
+  // button for a rebuy you have already spent is a button that exists to fail.
+  const canRebuy =
+    view.rebuyOpen && busted && you.rebuys < (view.room.rebuysPerPlayer ?? Infinity)
   const canAddOn = view.rebuyOpen && view.addOn && !busted && !you.addOnTaken
   const canLeave = view.allowLeaving && !you.leaving
 
@@ -53,6 +57,10 @@ export function BuyChips({
       await fn()
       setConfirmingLeave(false)
       onDone()
+    } catch (e) {
+      // Chips are the one thing on this screen nobody should have to guess
+      // about: a refusal used to look exactly like a tap that missed.
+      toast.error(e instanceof Error ? e.message : "The table did not take that.")
     } finally {
       setBusy(false)
     }

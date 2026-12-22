@@ -78,10 +78,14 @@ export function sizingContext(view: GameView): SizingContext | null {
     myBet: view.you?.bet ?? 0,
     minRaise: legal.minRaise ?? 0,
     maxRaise: legal.maxRaise ?? 0,
-    // Facing nothing bigger than a big blind means nobody has raised yet, so
+    // Nobody out for more than a big blind means nobody has raised yet, so
     // "3x" still means what a player expects. Once there is a raise to answer,
     // big-blind multiples stop making sense and pot fractions take over.
-    preflopUnopened: view.street === 'preflop' && callAmount <= view.bigBlind,
+    //
+    // Measured on the bet and not on what you owe: the big blind facing a
+    // minimum raise owes exactly one more, which read as nobody having raised.
+    preflopUnopened:
+      view.street === 'preflop' && (view.you?.bet ?? 0) + callAmount <= view.bigBlind,
   }
 }
 

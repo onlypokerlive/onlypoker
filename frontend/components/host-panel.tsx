@@ -1,11 +1,11 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Check, ChevronDown, Copy, Flag, KeyRound, Settings2, UserMinus } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
-import { pokerApi, saveSession, type GameView, type Session, type TableControl } from "@/lib/poker-api"
+import { loadSession, pokerApi, saveSession, type GameView, type Session, type TableControl } from "@/lib/poker-api"
 import { failureCategory, recordHostContinuity } from "@/lib/growth"
 
 /**
@@ -33,6 +33,15 @@ export function HostPanel({
   const [busy, setBusy] = useState(false)
   const [recoveryCode, setRecoveryCode] = useState(session?.recoveryCode ?? null)
   const [copied, setCopied] = useState(false)
+  // Read back off the device rather than off the prop, which is the session as
+  // it was when the page loaded. This panel comes and goes with every handover,
+  // so a code made in the lobby was forgotten — and making another voids the
+  // one the host wrote down — while one voided by handing the table over and
+  // getting it back was still on show.
+  useEffect(() => {
+    const saved = loadSession(roomId)
+    if (saved) setRecoveryCode(saved.recoveryCode ?? null)
+  }, [roomId])
 
   // Only the host, and only where the server will accept it: never mid-hand,
   // and never once the placings are written. A button that exists to fail is
@@ -97,7 +106,12 @@ export function HostPanel({
       toast.error("Copying is not available in this browser.")
       return
     }
-    await navigator.clipboard.writeText(recoveryCode)
+    try {
+      await navigator.clipboard.writeText(recoveryCode)
+    } catch {
+      toast.error("That did not copy. Press and hold the code to select it.")
+      return
+    }
     setCopied(true)
     toast.success("Host backup code copied")
     window.setTimeout(() => setCopied(false), 1500)
@@ -190,7 +204,11 @@ export function HostPanel({
             onClick={() => control(view.lastHand ? "keep-playing" : "last-hand")}
           >
             <Flag data-icon="inline-start" />
-            {view.lastHand ? "Actually, keep playing" : "One more hand, then stop"}
+            {view.lastHand
+              ? "Actually, keep playing"
+              : view.room.waitingForRebuy
+                ? "Don’t wait, end the night"
+                : "One more hand, then stop"}
           </Button>
         )}
         {others.length > 0 ? (

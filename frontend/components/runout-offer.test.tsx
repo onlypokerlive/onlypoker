@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { RunoutOffer } from '@/components/runout-offer'
 import { gameView, session } from '@/lib/test-fixtures'
 import { pokerApi } from '@/lib/poker-api'
+import { toast } from 'sonner'
 
 function show(overrides = {}) {
   render(
@@ -38,6 +39,14 @@ describe('running it twice', () => {
     show({ runoutSeats: ['me'], askedAboutRunout: true })
     await userEvent.click(screen.getByRole('button', { name: 'Once' }))
     expect(choose).toHaveBeenCalledWith('ABC123', 'me', 'once', 1, 'secret')
+  })
+
+  it('says so when the answer did not get there', async () => {
+    const said = vi.spyOn(toast, 'error').mockReturnValue('')
+    vi.spyOn(pokerApi, 'chooseRunout').mockRejectedValue(new Error('Too late.'))
+    show({ runoutSeats: ['me', 'p1'], askedAboutRunout: true })
+    await userEvent.click(screen.getByRole('button', { name: 'Twice' }))
+    expect(said).toHaveBeenCalledWith('Too late.')
   })
 
   it('tells the rest of the table what the pause is for', () => {

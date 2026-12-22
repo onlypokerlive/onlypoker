@@ -30,7 +30,11 @@ type Size = 'xs' | 'sm' | 'md' | 'lg'
  * them.
  */
 const SIZES: Record<Size, { box: string; rank: string; suit: string; pip: string }> = {
-  xs: { box: 'h-8 w-6 rounded-[3px]', rank: 'text-[8px]', suit: 'text-[5px]', pip: 'text-[10px]' },
+  // The one size drawn on the felt, where the table hands over a type size with
+  // the box — so the base sits on the box and the glyphs are shares of it. Given
+  // sizes of their own they ignored what they were handed, and every card on the
+  // board was printed at 8px however big the table was.
+  xs: { box: 'h-8 w-6 rounded-[3px] text-[8px]', rank: 'text-[1em]', suit: 'text-[0.625em]', pip: 'text-[1.25em]' },
   sm: { box: 'h-12 w-9 rounded', rank: 'text-[15px]', suit: 'text-[9px]', pip: 'text-[19px]' },
   md: { box: 'h-16 w-12 rounded-md', rank: 'text-xl', suit: 'text-xs', pip: 'text-2xl' },
   lg: { box: 'h-20 w-14 rounded-md', rank: 'text-2xl', suit: 'text-sm', pip: 'text-3xl' },
@@ -114,8 +118,10 @@ export function PlayingCard({
           : 'var(--cink)'
 
   return (
+    // `leading-none` after the box: a type size brings a line height of its
+    // own, so named first it was dropped and the foot pip floated off the foot.
     <div
-      className={cn('card-face relative shrink-0 overflow-hidden font-bold leading-none', s.box, className)}
+      className={cn('card-face relative shrink-0 overflow-hidden font-bold', s.box, 'leading-none', className)}
       style={{ color: ink, ...style }}
       data-lit={lit}
       aria-label={`${label} of ${SUIT_NAME[suit] ?? 'cards'}`}

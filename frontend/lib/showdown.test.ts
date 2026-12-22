@@ -131,3 +131,13 @@ describe('who took which board', () => {
     expect(boardWinner(results, 5)).toBeNull()
   })
 })
+
+describe('two winners on one board', () => {
+  it('names both when each took a pot of their own', () => {
+    expect(boardWinner([{ winners: ['Ana', 'Leo'], split: false }], 0)).toBe('Ana & Leo')
+  })
+
+  it('says split when one pot was shared', () => {
+    expect(boardWinner([{ winners: ['Ana', 'Leo'], split: true }], 0)).toBe('Split')
+  })
+})

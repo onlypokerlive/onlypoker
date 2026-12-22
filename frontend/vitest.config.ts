@@ -14,6 +14,10 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./vitest.setup.ts'],
+    // Room for a busy machine, not for a slow test. The layout matrix and the
+    // rules sheet are a couple of seconds of real work, and with the type-check
+    // and the linter running beside them both went past the default five.
+    testTimeout: 30_000,
     include: ['**/*.test.{ts,tsx}'],
     exclude: ['node_modules/**', '.next/**'],
   },

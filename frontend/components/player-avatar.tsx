@@ -3,7 +3,9 @@ import { cn } from '@/lib/utils'
 function initialsFrom(name?: string | null) {
   if (!name) return '?'
   const parts = name.trim().split(/\s+/).slice(0, 2)
-  const letters = parts.map((p) => p[0]?.toUpperCase() ?? '').join('')
+  // By character and not by code unit, or a name that opens with an emoji
+  // draws half of one.
+  const letters = parts.map((p) => [...p][0]?.toUpperCase() ?? '').join('')
   return letters || '?'
 }
 

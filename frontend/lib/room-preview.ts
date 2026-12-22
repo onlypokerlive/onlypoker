@@ -21,10 +21,11 @@ function apiBase(): string {
   if (direct) return `${direct.replace(/\/$/, '')}/api`
 
   const configuredSite = process.env.NEXT_PUBLIC_SITE_URL
-  if (configuredSite) return `${configuredSite.replace(/\/$/, '')}/api`
-
+  // Set with or without its scheme, the way the layout already reads it.
   const vercelHost =
-    process.env.VERCEL_PROJECT_PRODUCTION_URL ?? process.env.VERCEL_URL
+    configuredSite ||
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ||
+    process.env.VERCEL_URL
   if (vercelHost) {
     const origin = vercelHost.startsWith('http') ? vercelHost : `https://${vercelHost}`
     return `${origin.replace(/\/$/, '')}/api`

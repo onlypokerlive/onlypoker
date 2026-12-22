@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { BuyChips } from '@/components/buy-chips'
 import { gameView, player, session, spectatorView } from '@/lib/test-fixtures'
 import { pokerApi } from '@/lib/poker-api'
+import { toast } from 'sonner'
 
 const BETWEEN_HANDS = { phase: 'handover' as const }
 
@@ -53,6 +54,23 @@ describe('coming back and going home', () => {
     show({ rebuyOpen: true, you: player({ id: 'me', isYou: true, chips: 0 }) })
     expect(screen.getByRole('button', { name: /buy back in/i })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /^Add /i })).toBeNull()
+  })
+
+  it('stops offering it once every rebuy has been used', () => {
+    show({
+      rebuyOpen: true,
+      room: { rebuysPerPlayer: 2 },
+      you: player({ id: 'me', isYou: true, chips: 0, rebuys: 2 }),
+    })
+    expect(screen.queryByRole('button', { name: /buy back in/i })).toBeNull()
+  })
+
+  it('says so when the table refuses', async () => {
+    const said = vi.spyOn(toast, 'error').mockReturnValue('')
+    vi.spyOn(pokerApi, 'buyChips').mockRejectedValue(new Error('Not between hands.'))
+    show({ rebuyOpen: true, you: player({ id: 'me', isYou: true, chips: 0 }) })
+    await userEvent.click(screen.getByRole('button', { name: /buy back in/i }))
+    expect(said).toHaveBeenCalledWith('Not between hands.')
   })
 
   it('offers the add-on only to somebody still holding chips', () => {

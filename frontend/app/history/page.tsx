@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { ChevronRight, History, LogIn, Trophy } from 'lucide-react'
 
+import { LocalDate } from '@/components/local-date'
 import { SiteHeader } from '@/components/site-header'
 import { Button } from '@/components/ui/button'
 import { createClient } from '@/lib/supabase/server'
@@ -22,19 +23,6 @@ type GameRow = {
   participants: { name: string; place: number }[] | null
 }
 
-function formatDate(iso: string | null): string {
-  if (!iso) return ''
-  try {
-    return new Date(iso).toLocaleDateString(undefined, {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    })
-  } catch {
-    return ''
-  }
-}
-
 export default async function HistoryPage() {
   const supabase = await createClient()
   const {
@@ -43,7 +31,7 @@ export default async function HistoryPage() {
 
   if (!user) {
     return (
-      <main className="min-h-dvh">
+      <main id="main-content" tabIndex={-1} className="min-h-dvh outline-none">
         <SiteHeader />
         <div className="mx-auto flex max-w-md flex-col items-center gap-4 px-5 py-24 text-center">
           <History className="size-10 text-muted-foreground" aria-hidden />
@@ -63,7 +51,7 @@ export default async function HistoryPage() {
     )
   }
 
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('games')
     .select(
       'id, room_name, finished_at, position, total_players, participants',
@@ -73,7 +61,7 @@ export default async function HistoryPage() {
   const games = (data ?? []) as GameRow[]
 
   return (
-    <main className="min-h-dvh">
+    <main id="main-content" tabIndex={-1} className="min-h-dvh outline-none">
       <SiteHeader />
       <div className="mx-auto flex max-w-2xl flex-col gap-6 px-5 py-10">
         <header className="flex flex-col gap-1">
@@ -81,7 +69,9 @@ export default async function HistoryPage() {
             Game history
           </h1>
           <p className="text-muted-foreground">
-            {games.length
+            {error
+              ? 'Your games could not be loaded. Reload the page to try again.'
+              : games.length
               ? `${games.length} ${games.length === 1 ? 'game' : 'games'} played`
               : 'No games yet — your finished tournaments will show up here.'}
           </p>
@@ -119,7 +109,12 @@ export default async function HistoryPage() {
                       <span className="text-sm text-muted-foreground">
                         {ordinal(g.position)}
                         {g.total_players ? ` of ${g.total_players}` : ''}
-                        {g.finished_at ? ` · ${formatDate(g.finished_at)}` : ''}
+                        {g.finished_at ? (
+                          <>
+                            {' · '}
+                            <LocalDate iso={g.finished_at} />
+                          </>
+                        ) : null}
                       </span>
                     </span>
                     <ChevronRight
