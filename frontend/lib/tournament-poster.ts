@@ -41,7 +41,13 @@ export function buildTournamentPosterModel(view: GameView): TournamentPosterMode
 
   const runnerUp = podium.find((standing) => standing.place === 2)
   if (runnerUp) {
-    awards.push({ label: 'Final challenger', name: runnerUp.name, detail: 'Made it to heads-up' })
+    awards.push({
+      label: 'Final challenger',
+      name: runnerUp.name,
+      // Second when the host called time is not the same as second: with chips
+      // still in front of them there may have been five at the table.
+      detail: runnerUp.chips > 0 ? 'Second when time was called' : 'Made it to heads-up',
+    })
   }
 
   return {

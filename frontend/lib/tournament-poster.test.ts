@@ -37,3 +37,21 @@ describe('tournament poster model', () => {
     expect(() => buildTournamentPosterModel(gameView())).toThrow(/no final standings/i)
   })
 })
+
+describe('second place when the host called time', () => {
+  it('does not claim a heads-up that never happened', () => {
+    const model = buildTournamentPosterModel(
+      gameView({
+        phase: 'finished',
+        standings: [
+          { place: 1, playerId: 'a', name: 'Nico', chips: 3000 },
+          { place: 2, playerId: 'b', name: 'Sol', chips: 2000 },
+          { place: 3, playerId: 'c', name: 'Mara', chips: 1000 },
+        ],
+      }),
+    )
+    expect(model.awards.find((a) => a.label === 'Final challenger')?.detail).toBe(
+      'Second when time was called',
+    )
+  })
+})

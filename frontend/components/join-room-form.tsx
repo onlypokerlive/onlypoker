@@ -77,7 +77,24 @@ export function JoinRoomForm({
               avatarUrl,
             )
           : await pokerApi.watchRoom(roomId, password.trim())
-      saveSession(session)
+      const held = loadSession(roomId)
+      if (as === 'spectator' && held && !held.spectator) {
+        // This device already has a seat here. Watching hands out a different
+        // credential, and saving it over this one is losing the seat for good:
+        // nothing else can prove it was theirs. The table shows them everything
+        // a spectator sees, so back to it is the same answer without the cost —
+        // and if that seat is gone, the table says so and clears it.
+        clearJoinAttempt(roomId)
+        router.push(`/room/${roomId}`)
+        return
+      }
+      // Coming back to a seat returns the seat and not its backup code, which
+      // only this device has a copy of.
+      saveSession(
+        held?.playerId === session.playerId && held.recoveryCode && !session.recoveryCode
+          ? { ...session, recoveryCode: held.recoveryCode }
+          : session,
+      )
       // A host reopening their own invitation is returning, not an acquired
       // guest. Keep both the join count and guest-to-host attribution honest.
       if (!session.isHost) recordRoomJoined(roomId, as)

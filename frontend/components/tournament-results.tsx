@@ -70,9 +70,13 @@ export function TournamentResults({ view }: { view: GameView }) {
   }, [view.roomId, view.tournamentNumber, view.isHost, view.standings.length])
 
   if (!view.standings.length) return null
+  // Between two people who still had chips. Everybody knocked out finished on
+  // zero, and what separates them is when they went, not where they sat.
   const tiedStacks = view.standings.some(
     (standing, index) =>
-      index > 0 && standing.chips === view.standings[index - 1]?.chips,
+      index > 0 &&
+      standing.chips > 0 &&
+      standing.chips === view.standings[index - 1]?.chips,
   )
 
   async function handleShare() {

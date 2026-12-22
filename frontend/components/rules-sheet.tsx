@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { ChevronDown, X } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { NumberChoice, RuleSwitch, Segmented } from '@/components/rule-controls'
+import { NumberChoice, NumberDraft, RuleSwitch, Segmented } from '@/components/rule-controls'
 import { PlayingCard } from '@/components/playing-card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -102,6 +102,15 @@ export function RulesSheet({
   const panelRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const opened = useRef(false)
+  // The caller hands over a new `onClose` on every poll, and an effect that
+  // depended on it closed and reopened itself each time — taking the focus out
+  // of whatever the host was typing in, and the keyboard with it, every 1.2
+  // seconds.
+  const closeCallback = useRef(onClose)
+  closeCallback.current = onClose
+  // And the table as it is now, for the one moment that is allowed to look.
+  const latest = useRef(view)
+  latest.current = view
 
   // Re-read the table each time it opens. Between two openings the host may
   // have tapped a format, and a sheet showing what the rules were before that
@@ -132,7 +141,7 @@ export function RulesSheet({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
-        onClose()
+        closeCallback.current()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -141,7 +150,7 @@ export function RulesSheet({
       document.body.style.overflow = previousOverflow
       previousFocus?.focus()
     }
-  }, [open, onClose])
+  }, [open])
 
   const set = <K extends keyof TableRules>(key: K, value: TableRules[K]) =>
     setRules((current) => ({ ...current, [key]: value }))
@@ -192,9 +201,16 @@ export function RulesSheet({
       // Somebody else's edit landed first. Show theirs rather than leaving a
       // draft on screen that can no longer be saved.
       if (error instanceof ApiError && error.status === 409) {
-        setRules(rulesFromView(view))
-        setName(view.roomName)
-        setBasedOn(view.room.rulesVersion ?? 0)
+        // Asked for rather than read off the props: a poll may not have landed
+        // since, and "theirs" would be the same stale draft with the same stale
+        // version, refused again on the next Save.
+        const fresh = await pokerApi
+          .getState(roomId, view.you.id, session.token)
+          .then((raw) => toGameView(raw, view.you!.id))
+          .catch(() => latest.current)
+        setRules(rulesFromView(fresh))
+        setName(fresh.roomName)
+        setBasedOn(fresh.room.rulesVersion ?? 0)
       }
     } finally {
       setSaving(false)
@@ -306,7 +322,9 @@ export function RulesSheet({
                     aria-label="What everybody starts with, exact value"
                     value={formatBlinds(startingBlinds(rules))}
                     onChange={(event) => {
-                      const digits = event.target.value.replace(/[^0-9]/g, '')
+                      // Whole blinds from here on: read without its point, a
+                      // digit typed after "66.7" was six thousand of them.
+                      const digits = event.target.value.split('.')[0].replace(/[^0-9]/g, '')
                       setRules((current) => withBlindCount(current, Number(digits || 0)))
                     }}
                   />
@@ -574,16 +592,12 @@ export function RulesSheet({
                 {rules.rebuyChips === 'fixed' ? (
                   <Field>
                     <FieldLabel htmlFor="rules-rebuy-chips">Chips per rebuy</FieldLabel>
-                    <Input
+                    <NumberDraft
                       id="rules-rebuy-chips"
-                      inputMode="numeric"
-                      value={String(rules.rebuyChipsFixed || startingChips(rules))}
-                      onChange={(event) =>
-                        set(
-                          'rebuyChipsFixed',
-                          Number(event.target.value.replace(/[^0-9]/g, '') || 0),
-                        )
-                      }
+                      value={rules.rebuyChipsFixed || startingChips(rules)}
+                      min={1}
+                      max={1_000_000_000}
+                      onChange={(next) => set('rebuyChipsFixed', next)}
                     />
                   </Field>
                 ) : null}

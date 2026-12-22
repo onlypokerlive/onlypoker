@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { JoinRoomForm } from '@/components/join-room-form'
 import { pokerApi, saveSession } from '@/lib/poker-api'
@@ -123,5 +123,47 @@ describe('JoinRoomForm', () => {
     expect(alert).toHaveTextContent('password or host backup code')
     expect(screen.getByLabelText('Room password')).toHaveAttribute('aria-invalid', 'false')
     expect(screen.getByLabelText('Host backup code')).toHaveAttribute('aria-invalid', 'false')
+  })
+})
+
+describe('a device that already has a seat here', () => {
+  const seated = {
+    roomId: 'ABC123',
+    playerId: 'me',
+    token: 'seat-token',
+    isHost: true,
+    recoveryCode: 'only-copy',
+  }
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key) =>
+      key.includes('ABC123') && !key.includes('attempt') ? JSON.stringify(seated) : null,
+    )
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('is not talked out of it by "Just watch"', async () => {
+    mocks.watchRoom.mockResolvedValue({
+      roomId: 'ABC123', playerId: 'w', token: 'w', isHost: false, spectator: true,
+    })
+    render(<JoinRoomForm roomId="ABC123" />)
+    await userEvent.type(screen.getByLabelText('Room password'), 'secret')
+    await userEvent.click(screen.getByRole('button', { name: 'Just watch' }))
+    expect(saveSession).not.toHaveBeenCalled()
+    expect(mocks.push).toHaveBeenCalledWith('/room/ABC123')
+  })
+
+  it('keeps the backup code when it comes back to the same seat', async () => {
+    mocks.joinRoom.mockResolvedValue({
+      roomId: 'ABC123', playerId: 'me', token: 'new-token', isHost: true,
+    })
+    render(<JoinRoomForm roomId="ABC123" />)
+    await userEvent.type(screen.getByLabelText('Your name (for a seat)'), 'Alex')
+    await userEvent.type(screen.getByLabelText('Room password'), 'secret')
+    await userEvent.click(screen.getByRole('button', { name: 'Take a seat' }))
+    expect(saveSession).toHaveBeenCalledWith(
+      expect.objectContaining({ token: 'new-token', recoveryCode: 'only-copy' }),
+    )
   })
 })

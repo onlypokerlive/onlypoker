@@ -10,12 +10,14 @@ import {
   formatBlinds,
   isBlindCount,
   matchFormat,
+  rulesFromView,
   startingBlinds,
   startingChips,
   withBlindCount,
   toRulesPayload,
   type TableRules,
 } from '@/lib/table-rules'
+import { gameView } from '@/lib/test-fixtures'
 
 const rules = (over: Partial<TableRules> = {}): TableRules => ({
   ...DEFAULT_RULES,
@@ -161,5 +163,19 @@ describe('the ladder preview', () => {
     // of them, and a second copy is the one that quietly stops matching.
     expect(blindPreview(undefined, 'standard', rules())).toBe('')
     expect(blindPreview(ladders, 'gentle', rules())).toBe('')
+  })
+})
+
+describe('rules that came back from the server', () => {
+  it('reads "as many as you like" back as itself', () => {
+    const view = gameView({ room: { rebuysPerPlayer: 10 } })
+    expect(rulesFromView(view).rebuysPerPlayer).toBe(0)
+  })
+
+  it('still knows the format on another cloth and another deck', () => {
+    const [first] = FORMATS
+    expect(matchFormat({ ...first.rules, baize: 'claret', deck: 'marfil' })).toBe(
+      first.id,
+    )
   })
 })
